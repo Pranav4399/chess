@@ -19,8 +19,6 @@ button { cursor:pointer; } button.primary { background:var(--accent); color:#fff
 button:disabled { opacity:.5; cursor:default; }
 .tabs { display:flex; gap:4px; margin:12px 0; } .tabs button { flex:1; } .tabs button.on { background:var(--ink); color:var(--bg); }
 .mute { color:var(--mute); font-size:13px; } .bad { color:var(--bad); } .good { color:var(--good); }
-.stat { display:flex; justify-content:space-between; gap:12px; padding:5px 0; border-bottom:1px solid var(--line); } .stat:last-child { border:0; }
-table { width:100%; border-collapse:collapse; font-size:14px; } th,td { text-align:left; padding:5px 4px; border-bottom:1px solid var(--line); } td.n, th.n { text-align:right; }
 .bar { height:8px; background:var(--line); border-radius:4px; overflow:hidden; margin-top:8px; } .bar i { display:block; height:100%; background:var(--accent); width:0; }
 /* board */
 .tabs button { padding:8px 2px; font-size:14px; }
@@ -49,9 +47,18 @@ table { width:100%; border-collapse:collapse; font-size:14px; } th,td { text-ali
 .sq span.k { color:#111; -webkit-text-stroke:.6px #000; }
 .nolabels .ranks b, .nolabels .files b { visibility:hidden; }
 .line { text-align:center; margin:6px 0; font-size:14px; color:var(--mute); } .line .cur { color:var(--ink); font-weight:700; text-decoration:underline; }
-.notes { margin:8px 0; padding-left:20px; } .big { text-align:center; font-size:44px; font-weight:700; letter-spacing:2px; }
+.notes { margin:8px 0; padding-left:20px; }
 .pill { display:inline-block; padding:1px 8px; border-radius:99px; background:var(--line); font-size:12px; }
 a { color:var(--accent); }
+/* playbook */
+.pcard { display:block; width:100%; text-align:left; padding:14px; margin-bottom:10px; border-radius:12px; }
+.pcard b { font-size:17px; } .pcard .mute { display:block; margin-top:2px; }
+.rules { margin:6px 0 0; padding-left:22px; font-size:16px; line-height:1.55; } .rules li { margin-bottom:10px; }
+.linebtn { display:block; width:100%; text-align:left; margin-bottom:6px; } .linebtn.dont { border-color:var(--bad); }
+.tag { display:inline-block; padding:0 7px; border-radius:6px; font-size:12px; font-weight:700; margin-right:6px; color:#fff; background:var(--good); } .tag.dont { background:var(--bad); }
+.cap { font-size:17px; line-height:1.5; min-height:84px; } .cap .who { font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
+.ask { background:var(--accent); color:#fff; border-radius:10px; padding:12px; font-size:17px; }
+.check { border-left:4px solid var(--accent); padding-left:12px; }
 .hide { display:none; }
 </style>
 </head>
@@ -59,12 +66,20 @@ a { color:var(--accent); }
 <main>
   <h1>Chess Coach</h1>
 
-  <div class="card">
-    <div class="row">
+  <div class="tabs">
+    <button data-tab="playbook" class="on">Playbook</button>
+    <button data-tab="review">Review a game</button>
+  </div>
+  <div id="status" class="mute" style="margin:-4px 0 10px"></div>
+
+  <section id="playbook"></section>
+  <section id="review" class="hide"></section>
+
+  <details class="card" style="margin-top:16px"><summary><b>My games</b> <span class="mute">(update and analyse)</span></summary>
+    <div class="row" style="margin-top:10px">
       <input id="user" type="text" placeholder="chess.com username" autocapitalize="off" autocomplete="off">
-      <button id="sync" class="primary">Sync new games</button>
+      <button id="sync" class="primary">Get new games</button>
     </div>
-    <div id="status" class="mute" style="margin-top:8px">Loading…</div>
     <div class="row" style="margin-top:8px">
       <label class="mute">Analyse
         <select id="limit"><option value="10">10</option><option value="25" selected>25</option><option value="50">50</option><option value="100">100</option><option value="100000">all</option></select> games
@@ -80,24 +95,9 @@ a { color:var(--accent); }
       <textarea id="pgn" placeholder="Paste one or many games in PGN format…"></textarea>
       <button id="pgnbtn">Queue pasted games</button>
     </details>
-  </div>
-
-  <div class="tabs">
-    <button data-tab="review" class="on">Review</button>
-    <button data-tab="drills">Practice</button>
-    <button data-tab="squares">Squares</button>
-    <button data-tab="findings">Stats</button>
-    <button data-tab="plan">Plan</button>
-  </div>
-
-  <section id="review"></section>
-  <section id="drills" class="hide"></section>
-  <section id="squares" class="hide"></section>
-  <section id="findings" class="hide"></section>
-  <section id="plan" class="hide"></section>
-
-  <p class="mute">Your games are analysed in your browser with Stockfish 19 (WebAssembly). Results are saved on this device only, so phone and laptop each keep their own copy.</p>
+    <p class="mute">Games are analysed in your browser with Stockfish 19. Results stay on this device only.</p>
+  </details>
 </main>
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>

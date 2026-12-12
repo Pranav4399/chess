@@ -1,4 +1,4 @@
-import { Engine, toGame, gamesFromPgnText, analyzeGame, computeFindings, drillsFrom, playLine, quietEnd, describeLine, hangingNote, reconstructGame, summarizeGame, evalWords, CLS_LABEL, openingName } from './core.js?v=5';
+import { Engine, toGame, gamesFromPgnText, analyzeGame, playLine, quietEnd, describeLine, hangingNote, reconstructGame, summarizeGame, evalWords, CLS_LABEL, openingName } from './core.js?v=6';
 import { Chess } from './vendor/chess.js';
 
 const $ = (id) => document.getElementById(id);
@@ -127,42 +127,6 @@ $('analyse').onclick = analyse;
 $('sync').onclick = sync;
 $('user').onchange = () => { user = $('user').value.trim().toLowerCase() || DEFAULT_USER; localStorage.setItem('user', user); load(); };
 
-/* ---------- rendering ---------- */
-const stat = (k, v) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`;
-
-function renderFindings() {
-  if (!games.length) { $('findings').innerHTML = '<div class="card">No analysed games yet. Press <b>Sync new games</b>, then <b>Analyse</b>.</div>'; return; }
-  const F = computeFindings(games), fe = F.firstError, s = F.sacs;
-  const months = F.months.map((m) => `<tr><td>${m.month}</td><td class="n">${m.games}</td><td class="n">${pct(m.winRate)}</td><td class="n">${m.blundersPerGame.toFixed(2)}</td><td class="n">${m.abandoned}</td></tr>`).join('');
-  const openings = F.openings.filter((o) => o.n >= 8).slice(0, 12).map((o) => `<tr><td>${o.color === 'white' ? '○' : '●'} ${o.name}</td><td class="n">${o.n}</td><td class="n ${o.win < 0.4 ? 'bad' : o.win >= 0.55 ? 'good' : ''}">${pct(o.win)}</td><td class="n">${pct(o.loss)}</td></tr>`).join('');
-  $('findings').innerHTML = `
-  <div class="card"><h2>Overview</h2>
-    ${stat('Games analysed', F.n)}${stat('Win rate (decided games)', pct(F.winRate))}
-    ${stat('Median move of your first serious error in lost games', fe.medianMove ?? '–')}
-  </div>
-  <div class="card"><h2>1 · Where games are lost</h2>
-    ${stat('Lost games with a serious error by move 10', `${fe.byPhase.opening} of ${fe.count} (${pct(fe.count ? fe.byPhase.opening / fe.count : 0)})`)}
-    ${stat('…by move 6', `${fe.byMove6} of ${fe.count}`)}
-    ${stat('Blunder rate per move (opening / middle / end)', `${(F.blunderRate.opening * 100).toFixed(1)}% / ${(F.blunderRate.middlegame * 100).toFixed(1)}% / ${(F.blunderRate.endgame * 100).toFixed(1)}%`)}
-    ${stat('Early queen moves (≤ move 6) → serious error', `${pct(F.earlyQueen.rate)} vs ${pct(F.earlyQueen.otherRate)} for other pieces`)}
-    <p class="mute">Moves that most often started a lost game: ${fe.topMoves.map(([m, n]) => `<span class="pill">${m} ×${n}</span>`).join(' ')}</p>
-  </div>
-  <div class="card"><h2>2 · Giving away material</h2>
-    ${stat('Moves that lose ≥3 points of material from a balanced/better position', s.total)}
-    ${stat('…per game / games containing one', `${s.perGame.toFixed(2)} / ${pct(s.gamesWith / F.n)}`)}
-    ${stat('Engine says it was fine', `${s.ok} (${pct(s.total ? s.ok / s.total : 0)})`)}
-    ${stat('Actually bad', `<span class="bad">${s.bad}</span> · games won: ${pct(s.badWinRate)}`)}
-    ${stat('Typical eval before → after (pawns)', `${s.medBefore == null ? '–' : (s.medBefore / 100).toFixed(1)} → ${s.medAfter == null ? '–' : (s.medAfter / 100).toFixed(1)}`)}
-    ${stat('Most often with', s.byPiece.slice(0, 3).map(([p, n]) => `${p} ${n}`).join(', '))}
-  </div>
-  <div class="card"><h2>3 · Openings (○ White, ● Black)</h2>
-    <table><tr><th>Opening</th><th class="n">Games</th><th class="n">Win</th><th class="n">Loss</th></tr>${openings}</table></div>
-  <div class="card"><h2>4 · Month by month</h2>
-    <table><tr><th>Month</th><th class="n">Games</th><th class="n">Win</th><th class="n">Blunders/game</th><th class="n">Abandoned losses</th></tr>${months}</table>
-    <p class="mute">Blunder = a move losing ≥3 pawns of evaluation from a still-balanced position. This is the number to watch fall.</p></div>`;
-}
-
-
 /* ---------- board drawing ---------- */
 const GLYPH = { k:'♚', q:'♛', r:'♜', b:'♝', n:'♞', p:'♟︎' };
 const FILES = 'abcdefgh';
@@ -189,8 +153,6 @@ function boardHTML(fen, flip, opts = {}) {
 }
 
 /* ---------- Practice (your mistakes) ---------- */
-let drills = [], di = 0, shuffled = false, view = null; // view = {which, frames, i, text}
-
 async function buildLines(d) {
   if (d.lines) return d.lines;
   const eng = await getEngine();
@@ -205,69 +167,6 @@ async function buildLines(d) {
     played: { frames: playedFrames, notes: [hangingNote(after, m.to), ...describeLine(playedFrames, me)].filter(Boolean) },
   };
   return d.lines;
-}
-
-function frameView() {
-  const f = view.frames[view.i];
-  const opts = f.from ? { hl: [f.from, f.to], arrows: [{ from: f.from, to: f.to, color: view.which === 'best' ? '#2f9e5f' : '#d9472b' }] } : {};
-  const total = view.frames.length - 1;
-  const moves = view.frames.slice(1).map((x, k) => `<span class="${k + 1 === view.i ? 'cur' : ''}">${x.san}</span>`).join(' ');
-  return `${boardHTML(f.fen, view.flip, opts)}
-    <div class="row" style="justify-content:center"><button id="vstart">⏮</button><button id="vprev">◀</button>
-      <span class="mute">${view.i} / ${total}</span><button id="vnext" class="primary">▶ Next move</button></div>
-    <div class="line">${moves}</div>`;
-}
-
-function renderDrills() {
-  if (!games.length) { $('drills').innerHTML = '<div class="card">Nothing to practise yet. Press <b>Sync new games</b> then <b>Analyse</b>.</div>'; return; }
-  if (!drills.length) { drills = drillsFrom(games).slice(0, 400); di = 0; view = null; }
-  const d = drills[di];
-  if (!d) { $('drills').innerHTML = '<div class="card">No mistakes to practise. Nice.</div>'; return; }
-  const flip = d.color === 'black';
-  const side = d.color === 'white' ? 'White' : 'Black';
-  const lichess = 'https://lichess.org/analysis/' + d.fen.replace(/ /g, '_');
-  let body;
-  if (!view) {
-    body = `${boardHTML(d.fen, flip)}
-      <p>You are <b>${side}</b>, and it is your move. In your real game you played <b class="bad">${d.played}</b>.</p>
-      <p class="mute">Look first: which of your pieces could be taken? What is the other side aiming at?</p>
-      <div class="row"><button id="vplayed" class="primary">What happened after my move?</button>
-        <button id="vbest">What was better?</button></div>`;
-  } else {
-    const L = d.lines[view.which];
-    const head = view.which === 'best'
-      ? `<b class="good">Better: ${L.frames[1].san}</b> <span class="mute">(green arrow)</span>`
-      : `<b class="bad">What you played: ${d.played}</b> <span class="mute">(red arrow)</span>`;
-    const atEnd = view.i === L.frames.length - 1;
-    body = `<p>${head}</p>${frameView()}
-      ${atEnd ? `<ul class="notes">${L.notes.map((n) => `<li>${n}</li>`).join('')}</ul>
-        <p class="mute">Points: pawn 1 · knight 3 · bishop 3 · rook 5 · queen 9</p>
-        <div class="row"><button id="vother">${view.which === 'best' ? 'See what I played instead' : 'See the better move'}</button>
-        <button id="vback">Back to the position</button></div>` : ''}`;
-  }
-  $('drills').innerHTML = `<div class="card">
-    <div class="row" style="justify-content:space-between"><span class="mute">Mistake ${di + 1} of ${drills.length} · move ${d.mv}</span>
-      <span><button id="prev">←</button> <button id="next">→</button></span></div>
-    ${body}
-    <div class="row" style="margin-top:8px"><a href="${lichess}" target="_blank" rel="noopener">Explore on Lichess</a>
-      ${d.url.startsWith('http') ? `<a href="${d.url}" target="_blank" rel="noopener">Game on chess.com</a>` : ''}
-      <a href="#" id="shuf">${shuffled ? 'Newest first' : 'Shuffle'}</a></div></div>`;
-
-  const go = async (which) => {
-    $('drills').querySelector('.card').insertAdjacentHTML('beforeend', '<p class="mute">Working it out…</p>');
-    try { await buildLines(d); } catch (e) { status('Could not start Stockfish: ' + e.message); return; }
-    view = { which, frames: d.lines[which].frames, i: 0, flip }; renderDrills();
-  };
-  const on = (id, fn) => { const el = $(id); if (el) el.onclick = (e) => { e.preventDefault(); fn(); }; };
-  on('vplayed', () => go('played')); on('vbest', () => go('best'));
-  on('vnext', () => { if (view.i < view.frames.length - 1) { view.i++; renderDrills(); } });
-  on('vprev', () => { if (view.i > 0) { view.i--; renderDrills(); } });
-  on('vstart', () => { view.i = 0; renderDrills(); });
-  on('vother', () => go(view.which === 'best' ? 'played' : 'best'));
-  on('vback', () => { view = null; renderDrills(); });
-  on('next', () => { di = (di + 1) % drills.length; view = null; renderDrills(); });
-  on('prev', () => { di = (di - 1 + drills.length) % drills.length; view = null; renderDrills(); });
-  on('shuf', () => { shuffled = !shuffled; drills = drillsFrom(games).slice(0, 400); if (shuffled) drills.sort(() => Math.random() - 0.5); di = 0; view = null; renderDrills(); });
 }
 
 /* ---------- Review (whole game, move by move) ---------- */
@@ -422,60 +321,109 @@ document.addEventListener('keydown', (e) => {
   if (b) { e.preventDefault(); b.click(); }
 });
 
-/* ---------- Squares (learn the board) ---------- */
-let sq = { target: null, ok: 0, tries: 0, flip: false, mode: 'name' };
-const EMPTY = '8/8/8/8/8/8/8/8 w - - 0 1';
-const randSq = () => FILES[Math.floor(Math.random() * 8)] + (1 + Math.floor(Math.random() * 8));
-function renderSquares(flash) {
-  if (!sq.target) sq.target = randSq();
-  const hl = flash ? [flash.sq] : [];
-  $('squares').innerHTML = `<div class="card"><h2>Learn the board</h2>
-    <p class="mute">Letters run a–h across, numbers 1–8 up. Tap the square asked for. The labels on the board help at first; turn them off when it gets easy.</p>
-    <div class="big">${sq.target}</div>
-    ${boardHTML(EMPTY, sq.flip, { hl })}
-    <div class="row" style="justify-content:space-between"><span>Score: <b>${sq.ok}</b> / ${sq.tries}</span>
-      <span><label><input type="checkbox" id="sqflip" ${sq.flip ? 'checked' : ''}> view as Black</label>
-      <label><input type="checkbox" id="sqhide" ${$('squares').classList.contains('nolabels') ? 'checked' : ''}> hide labels</label></span></div></div>`;
-  $('sqflip').onchange = (e) => { sq.flip = e.target.checked; renderSquares(); };
-  $('sqhide').onchange = (e) => { $('squares').classList.toggle('nolabels', e.target.checked); };
-  $('squares').querySelectorAll('.sq').forEach((el) => el.onclick = () => {
-    sq.tries++;
-    const right = el.dataset.sq === sq.target;
-    if (right) sq.ok++;
-    const was = sq.target; sq.target = randSq();
-    renderSquares({ sq: right ? el.dataset.sq : was });
-  });
+/* ---------- Playbook (your patterns, step by step) ---------- */
+let PB = null;
+const pb = { p: null, l: null, k: 0, test: false, shown: new Set() };
+const userMove = (k) => k % 2 === 1; // every line is written from White's side
+
+async function renderPlaybook() {
+  if (!PB) {
+    try { PB = await (await fetch('playbook.json?v=6')).json(); }
+    catch { $('playbook').innerHTML = '<div class="card">Could not load the playbook.</div>'; return; }
+  }
+  const el = $('playbook');
+  if (pb.p === null) return renderPbHome(el);
+  const P = PB[pb.p];
+  if (pb.l === null) return renderPbPattern(el, P);
+  return renderPbLine(el, P, P.lines[pb.l]);
 }
 
-function renderPlan() {
-  $('plan').innerHTML = `<div class="card"><h2>Three simple habits</h2>
-  <ol>
-    <li><b>Before every move, ask: "can they take anything for free?"</b> Check the piece you are moving and the squares it leaves behind.</li>
-    <li><b>Early on, develop and castle.</b> Bring out knights and bishops, castle, and keep your queen at home for the first 8 moves.</li>
-    <li><b>When you are ahead, trade pieces.</b> Skip the sacrifices for now; most of them lose material.</li>
-  </ol>
-  <p class="mute">Practise: ten minutes of <b>Practice</b> a day, a few minutes of <b>Squares</b>. Sync and analyse again every week or two.</p></div>`;
+function renderPbHome(el) {
+  el.innerHTML = `<div class="card check"><h2>Before EVERY move, ask three things</h2>
+    <ol class="rules"><li>What did their last move attack or threaten?</li>
+    <li>Is the piece I am about to move safe on its new square?</li>
+    <li>Can they take anything of mine for free after my move?</li></ol></div>
+    <p class="mute" style="margin:6px 2px">Your three patterns. Tap one to learn it step by step.</p>
+    ${PB.map((p, i) => `<button class="pcard" data-p="${i}"><b>${p.title}</b><span class="mute">${p.start}</span><span class="mute">${p.stats}</span></button>`).join('')}`;
+  el.querySelectorAll('[data-p]').forEach((b) => { b.onclick = () => { pb.p = +b.dataset.p; pb.l = null; renderPlaybook(); window.scrollTo(0, 0); }; });
 }
+
+function renderPbPattern(el, P) {
+  el.innerHTML = `<div class="row" style="margin-bottom:8px"><button id="pbhome">← All patterns</button></div>
+    <div class="card"><h2>${P.title} <span class="mute">${P.start}</span></h2><p class="mute">${P.stats}</p>
+      <h2 style="margin-top:14px">Rules to follow</h2><ol class="rules">${P.rules.map((r) => `<li>${r}</li>`).join('')}</ol></div>
+    <div class="card"><h2>Watch it step by step</h2><p class="mute">Pick what Black plays. Green means do it. Red means avoid it.</p>
+      ${P.lines.map((l, i) => `<button class="linebtn ${l.kind === 'dont' ? 'dont' : ''}" data-l="${i}"><span class="tag ${l.kind === 'dont' ? 'dont' : ''}">${l.kind === 'dont' ? "DON'T" : 'DO'}</span>${l.title}</button>`).join('')}</div>`;
+  $('pbhome').onclick = () => { pb.p = null; renderPlaybook(); window.scrollTo(0, 0); };
+  el.querySelectorAll('[data-l]').forEach((b) => { b.onclick = () => { pb.l = +b.dataset.l; pb.k = 0; pb.shown = new Set(); renderPlaybook(); window.scrollTo(0, 0); }; });
+}
+
+function renderPbLine(el, P, L) {
+  const sans = L.moves.split(' ');
+  const frames = playLine(new Chess().fen(), sans);
+  const n = frames.length - 1;
+  pb.k = Math.max(0, Math.min(pb.k, n));
+  const k = pb.k, key = `${pb.p}-${pb.l}-${k}`;
+  const hidden = pb.test && userMove(k) && !pb.shown.has(key);
+  const f = hidden ? frames[k - 1] : frames[k];
+  const lastUser = n % 2 === 1 ? n : n - 1;
+  const opts = {};
+  if (!hidden && f.from) {
+    opts.hl = [f.from, f.to];
+    const bad = L.kind === 'dont' && userMove(k) && k === lastUser;
+    opts.arrows = [{ from: f.from, to: f.to, color: bad ? '#d9472b' : userMove(k) ? '#2f9e5f' : '#e0a800' }];
+  }
+  let cap;
+  if (k === 0) cap = 'This is the starting position. Press <b>Next</b> to play the first move.';
+  else if (hidden) cap = `<div class="ask"><b>Your move.</b> You are White. What would you play here?</div>
+      <p><button id="pbshow" class="primary">Show the answer</button></p>`;
+  else {
+    const no = Math.ceil(k / 2), dots = userMove(k) ? `${no}.` : `${no}…`;
+    cap = `<div class="who ${userMove(k) ? 'good' : 'mute'}">${userMove(k) ? 'You (White)' : 'Black'}</div>
+      <p style="margin:2px 0"><b>${dots} ${frames[k].san}</b>${L.notes[k] ? ` — ${L.notes[k]}` : ''}</p>`;
+  }
+  const list = frames.slice(1).map((x, i) => {
+    const seen = !pb.test || i + 1 < k || (i + 1 === k && !hidden);
+    return `<span class="${i + 1 === k ? 'cur' : ''}">${seen ? x.san : '?'}</span>`;
+  }).join(' ');
+  el.innerHTML = `<div class="row" style="margin-bottom:8px"><button id="pbback">← ${P.title}</button></div>
+    <div class="card"><h2><span class="tag ${L.kind === 'dont' ? 'dont' : ''}">${L.kind === 'dont' ? "DON'T" : 'DO'}</span>${L.title}</h2>
+      ${boardHTML(f.fen, false, opts)}
+      <div class="row" style="justify-content:center"><button id="pbstart">⏮</button><button id="pbprev">◀ Back</button><button id="pbnext" class="primary" ${k >= n ? 'disabled' : ''}>Next ▶</button></div>
+      <div class="line">${list}</div>
+      <div class="cap">${cap}</div>
+      ${k >= n ? `<p class="mute">End of this line. ${L.kind === 'dont' ? 'Remember the check you skipped!' : 'You are set for this reply.'}</p>` : ''}
+      <label class="mute"><input type="checkbox" id="pbtest" ${pb.test ? 'checked' : ''}> Test me: hide my moves so I can guess first</label></div>`;
+  const on = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
+  on('pbback', () => { pb.l = null; renderPlaybook(); window.scrollTo(0, 0); });
+  on('pbstart', () => { pb.k = 0; renderPlaybook(); });
+  on('pbprev', () => { pb.k = Math.max(0, pb.k - 1); renderPlaybook(); });
+  on('pbnext', () => { pb.k = Math.min(n, pb.k + 1); renderPlaybook(); });
+  on('pbshow', () => { pb.shown.add(key); renderPlaybook(); });
+  $('pbtest').onchange = (e) => { pb.test = e.target.checked; renderPlaybook(); };
+}
+
+document.addEventListener('keydown', (e) => {
+  if ($('playbook').classList.contains('hide') || pb.l === null || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  const b = e.key === 'ArrowRight' ? $('pbnext') : e.key === 'ArrowLeft' ? $('pbprev') : null;
+  if (b && !b.disabled) { e.preventDefault(); b.click(); }
+});
 
 function renderActive() {
+  if (!$('playbook').classList.contains('hide')) renderPlaybook();
   if (!$('review').classList.contains('hide')) renderReview();
-  if (!$('drills').classList.contains('hide')) renderDrills();
 }
 function render() {
   const dep = pending.length ? ` · ${pending.length} waiting to analyse` : '';
   if (!running) status(`${games.length} games analysed for ${user}${dep}.`);
   $('analyse').disabled = running || !pending.length;
-  renderFindings(); renderPlan();
-  drills = []; view = null;
   renderActive();
 }
 
-document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {
+document.querySelectorAll('.tabs button').forEach((b) => { b.onclick = () => {
   document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
-  ['review', 'drills', 'squares', 'findings', 'plan'].forEach((id) => $(id).classList.toggle('hide', id !== b.dataset.tab));
-  if (b.dataset.tab === 'review') renderReview();
-  if (b.dataset.tab === 'drills') renderDrills();
-  if (b.dataset.tab === 'squares') renderSquares();
-});
+  ['playbook', 'review'].forEach((id) => $(id).classList.toggle('hide', id !== b.dataset.tab));
+  renderActive();
+}; });
 
 load();

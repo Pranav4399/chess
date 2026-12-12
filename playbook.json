@@ -1,0 +1,268 @@
+[
+  {
+    "id": "queen",
+    "title": "1. Queen to h5",
+    "start": "1.e4 e5 2.Qh5",
+    "stats": "Your most common opening: 148 games, 54% wins. In 43% of them you made a serious mistake by move 6.",
+    "rules": [
+      "Qh5 attacks the e5 pawn and looks at f7. After it, the queen mostly stops moving: bishop and knights come next.",
+      "After every Black reply, ask: is my queen attacked? If yes, can I move it AND win something (like Qxe5+)? If not, retreat to a safe square.",
+      "Bc4 comes right after Qh5. If Black forgets to defend f7, Qxf7 is checkmate.",
+      "Castle by move 6 or 7 and bring both knights out. Queen adventures (Qg5, Qxh7, Qa4) were your most common first mistakes here.",
+      "If Black plays 1...d5, do NOT play Qh5. Just take the pawn: 2.exd5."
+    ],
+    "lines": [
+      {
+        "title": "Black defends with ...Nc6 (most common)",
+        "moves": "e4 e5 Qh5 Nc6 Bc4 g6 Qf3 Nf6 Ne2",
+        "notes": {
+          "1": "King's pawn first: it takes the centre and frees your queen and bishop.",
+          "3": "Queen to h5. It attacks the e5 pawn and eyes f7.",
+          "4": "Black defends e5 with the knight.",
+          "5": "Bishop to c4. Now you threaten Qxf7, checkmate!",
+          "6": "Black stops it by attacking your queen with a pawn.",
+          "7": "Retreat to f3. It is safe and still eyes f7 together with the bishop. Never leave the queen on h5.",
+          "8": "Black defends f7 with the knight.",
+          "9": "Develop another piece. Plan: castle next. No more queen moves."
+        }
+      },
+      {
+        "title": "Black forgets f7 (checkmate!)",
+        "moves": "e4 e5 Qh5 Nc6 Bc4 Nf6 Qxf7#",
+        "notes": {
+          "5": "The threat: Qxf7 checkmate. Black must deal with it.",
+          "6": "Black ignores the threat and attacks nothing important. Very common at this level.",
+          "7": "Checkmate. The queen on f7 is protected by the bishop on c4. The same happens after ...d6 or ...Be7."
+        }
+      },
+      {
+        "title": "Black attacks your queen with ...Nf6",
+        "moves": "e4 e5 Qh5 Nf6 Qxe5+ Be7 Qf4 O-O Nc3",
+        "notes": {
+          "4": "A knight attacks your queen. But notice: that knight left the e5 pawn without protection.",
+          "5": "Take the pawn WITH CHECK. The queen escapes and wins a pawn in one move.",
+          "6": "Black blocks the check with the bishop.",
+          "7": "Step back to f4, away from the knight and bishop.",
+          "8": "Black castles.",
+          "9": "Develop the knight. The queen has done its job."
+        }
+      },
+      {
+        "title": "Black blocks with ...Qe7 instead",
+        "moves": "e4 e5 Qh5 Nf6 Qxe5+ Qe7 Qxe7+ Bxe7 Nc3 Nc6",
+        "notes": {
+          "5": "Same idea: take e5 with check.",
+          "6": "Black offers a queen trade.",
+          "7": "Accept it. You are a pawn up, and trading pieces helps the side that is ahead.",
+          "9": "Develop and keep your extra pawn."
+        }
+      },
+      {
+        "title": "Black blunders with ...g6",
+        "moves": "e4 e5 Qh5 g6 Qxe5+ Qe7 Qxh8",
+        "notes": {
+          "4": "g6 attacks your queen, but it leaves e5 hanging and the h8 rook exposed.",
+          "5": "Qxe5+ is check, and the queen also sees the rook on h8.",
+          "6": "Black blocks the check.",
+          "7": "Take the rook for free: +5 points."
+        }
+      },
+      {
+        "title": "Black plays ...d6",
+        "moves": "e4 e5 Qh5 d6 Bc4 g6 Qe2 Bg7 Nf3",
+        "notes": {
+          "4": "d6 defends e5, but not f7.",
+          "5": "Bc4 threatens Qxf7 checkmate again.",
+          "6": "g6 attacks the queen and stops the mate.",
+          "7": "Retreat to e2. It guards your e4 pawn and your bishop.",
+          "9": "Knight out. Next: castle."
+        }
+      },
+      {
+        "title": "Black plays ...Qf6",
+        "moves": "e4 e5 Qh5 Qf6 Nf3 Nc6 Nc3",
+        "notes": {
+          "4": "Black's queen defends f7 and eyes your f2 pawn.",
+          "5": "Knight to f3 attacks e5 again and is protected by your queen and the g2 pawn.",
+          "7": "Two knights out. The queen is finished moving."
+        }
+      },
+      {
+        "title": "If Black plays 1...d5 instead",
+        "moves": "e4 d5 exd5 Qxd5 Nc3 Qa5 Nf3 c6 d4",
+        "notes": {
+          "2": "Black attacks your e4 pawn.",
+          "3": "Just take the pawn. It is free. (In your games, Qh5 here was a first mistake.)",
+          "4": "Black takes back with the queen.",
+          "5": "Knight attacks the queen. You develop AND gain time.",
+          "6": "The queen runs away.",
+          "7": "Keep developing.",
+          "9": "Take the centre with d4."
+        }
+      }
+    ]
+  },
+  {
+    "id": "bishop",
+    "title": "2. Bishop to c4",
+    "start": "1.e4 e5 2.Bc4",
+    "stats": "60 games, 58% wins. But 56% had a serious mistake by move 6. The most common first mistakes: an early Qf3, a knight on h3, and leaving e4 undefended.",
+    "rules": [
+      "Bc4 aims at f7. Next come the knight to f3 (never h3) and castling.",
+      "Before every move, look at your e4 pawn. If Black has a knight on f6, e4 is attacked: defend it with Nc3 or d3.",
+      "Don't bring the queen out early here (Qf3 on move 3 or 5 was your most common first mistake). Knights first, then castle.",
+      "Look at THEIR queen before moving yours. If their queen is on h4, never put yours on h5: it just gets taken."
+    ],
+    "lines": [
+      {
+        "title": "Black attacks e4 with ...Nf6",
+        "moves": "e4 e5 Bc4 Nf6 Nc3 Nc6 d3 Na5 Bb3",
+        "notes": {
+          "3": "Bishop out, aiming at f7.",
+          "4": "Black's knight attacks your e4 pawn.",
+          "5": "Defend it with the other knight.",
+          "7": "d3 adds another defender and opens the c1 bishop.",
+          "8": "Black's knight attacks your bishop.",
+          "9": "Retreat to b3. Keep your bishop; don't let it be traded for a knight."
+        }
+      },
+      {
+        "title": "The slip: 3.Nf3 allows ...Nxe4",
+        "kind": "dont",
+        "moves": "e4 e5 Bc4 Nf6 Nf3 Nxe4 Nxe5 d5 Be2",
+        "notes": {
+          "5": "It looks natural, but your e4 pawn was attacked and nothing defends it.",
+          "6": "Black takes the pawn.",
+          "7": "You take e5 back, so pawns are equal...",
+          "8": "...but Black hits your bishop and you lose time. The engine prefers Black. Next time: Nc3."
+        }
+      },
+      {
+        "title": "Black plays ...Nc6",
+        "moves": "e4 e5 Bc4 Nc6 Nf3 Nf6 d3 Bc5 O-O",
+        "notes": {
+          "5": "Knight to f3, not h3. It attacks e5 and clears the way to castle.",
+          "7": "d3 supports e4 solidly.",
+          "9": "Castle. King safe, rook active. The pattern is complete."
+        }
+      },
+      {
+        "title": "Black plays ...Bc5",
+        "moves": "e4 e5 Bc4 Bc5 Nf3 Nc6 O-O Nf6 d3",
+        "notes": {
+          "5": "Knight out with an attack on e5.",
+          "7": "Castle early.",
+          "9": "d3 protects e4 and opens your last bishop."
+        }
+      },
+      {
+        "title": "Black's queen comes out: ...Qh4",
+        "moves": "e4 e5 Bc4 Qh4 Nc3 Bc5 Qe2 d6 Nf3",
+        "notes": {
+          "4": "Black's queen attacks e4 and f2.",
+          "5": "Defend e4 with the knight.",
+          "6": "Black's bishop adds pressure on f2.",
+          "7": "Qe2 guards both f2 and e4.",
+          "9": "Develop with a threat: the knight attacks their queen."
+        }
+      },
+      {
+        "title": "Don't: 3.Qh5?? against ...Qh4",
+        "kind": "dont",
+        "moves": "e4 e5 Bc4 Qh4 Qh5 Qxh5",
+        "notes": {
+          "5": "Looks aggressive, but look at where THEIR queen is.",
+          "6": "Their queen simply takes yours. Before every queen move: what does their queen see?"
+        }
+      }
+    ]
+  },
+  {
+    "id": "knight",
+    "title": "3. Knight out, hitting a pawn",
+    "start": "1.e4 e5 2.Nf3",
+    "stats": "2.Nf3: 65 games, 55% wins. Your weakest spot is 1.e4 Nf6: only 38% wins. In 13 of those 31 games the first big mistake was 2.Bc4??, which loses the e4 pawn.",
+    "rules": [
+      "Nf3 attacks e5. If Black defends it (...Nc6), don't rush to take it. Add another piece (Bc4) or play d4.",
+      "If you do play Nxe5 against ...Nf6, retreat the knight (Nf3) when ...d6 attacks it. Never leave it stranded on e5.",
+      "If Black answers with a knight first (1...Nf6), their knight attacks your e4 pawn. Either attack the knight (2.e5) or defend e4 (2.Nc3). Never 2.Bc4??.",
+      "Knights belong on f3 and c3. Knights on the edge (h3, a3) were a repeated first mistake."
+    ],
+    "lines": [
+      {
+        "title": "Black defends with ...Nc6, you play Bc4",
+        "moves": "e4 e5 Nf3 Nc6 Bc4 Bc5 O-O Nf6 d3",
+        "notes": {
+          "3": "Knight attacks e5.",
+          "4": "Black defends it with the knight.",
+          "5": "Bishop to c4: the Italian opening. It eyes f7.",
+          "7": "Castle.",
+          "9": "d3 protects e4. Solid and simple."
+        }
+      },
+      {
+        "title": "Black defends with ...Nc6, you play d4",
+        "moves": "e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nxc6 bxc6 Bd3",
+        "notes": {
+          "5": "Open the centre with d4.",
+          "6": "Black takes the pawn.",
+          "7": "Take back with the knight. Don't recapture with the queen.",
+          "9": "Trading knights is fine: no harm done.",
+          "11": "Develop the bishop to d3."
+        }
+      },
+      {
+        "title": "Black plays ...Nf6, you take on e5",
+        "moves": "e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4 d4 d5 Bd3",
+        "notes": {
+          "4": "Black counter-attacks your e4 pawn.",
+          "5": "You win the e5 pawn. But your knight there is a target.",
+          "6": "...d6 attacks the knight.",
+          "7": "Retreat it right away.",
+          "8": "Black takes e4. That is fine: pawns are equal again.",
+          "9": "Fight for the centre with d4.",
+          "11": "Develop the bishop. You are fine."
+        }
+      },
+      {
+        "title": "1.e4 Nf6: attack their knight with 2.e5",
+        "moves": "e4 Nf6 e5 Nd5 c4 Nb6 d4 d6",
+        "notes": {
+          "2": "Black's knight attacks your e4 pawn.",
+          "3": "Push the pawn. Now YOUR pawn attacks the knight.",
+          "4": "The knight has to move.",
+          "5": "c4 kicks it again.",
+          "7": "You now own the centre. Keep developing."
+        }
+      },
+      {
+        "title": "1.e4 Nf6: or defend with 2.Nc3",
+        "moves": "e4 Nf6 Nc3 e5 Nf3 Nc6 Bb5",
+        "notes": {
+          "2": "Black's knight attacks e4.",
+          "3": "Knight to c3 defends e4 and develops a piece.",
+          "5": "Knight to f3 attacks e5.",
+          "7": "Pin the defender: the bishop attacks the knight that guards e5."
+        }
+      },
+      {
+        "title": "Don't: 1.e4 Nf6 2.Bc4??",
+        "kind": "dont",
+        "moves": "e4 Nf6 Bc4 Nxe4",
+        "notes": {
+          "3": "It is your normal bishop move. But look first: their knight attacks e4.",
+          "4": "The knight takes your undefended pawn. In 13 of your 31 games against 1...Nf6, this is exactly where things started to go wrong."
+        }
+      },
+      {
+        "title": "1.e4 Nc6: knight out too",
+        "moves": "e4 Nc6 Nf3 e5 Bc4 Nf6 d3 Bc5",
+        "notes": {
+          "3": "Knight to f3 develops and guards e5 ideas.",
+          "5": "Bishop to c4: same plan as always.",
+          "7": "d3 protects e4."
+        }
+      }
+    ]
+  }
+]
