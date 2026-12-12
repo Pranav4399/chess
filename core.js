@@ -320,3 +320,91 @@ export function quietEnd(frames, minPlies = 4) {
   }
   return frames;
 }
+
+/* ---------------- Full-game review ---------------- */
+
+export const CLS_LABEL = { best: 'Best', good: 'Good', inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder' };
+
+// before/after are from the mover's point of view (centipawns, already clipped).
+export function classifyMove(before, after, isBest) {
+  const loss = Math.max(0, before - after);
+  if (isBest || loss <= 15) return 'best';
+  if ((before >= 600 && after >= 300) || before <= -600) return loss < 400 ? 'good' : 'inaccuracy'; // game already decided
+  if (loss < 60) return 'good';
+  if (loss < 150) return 'inaccuracy';
+  if (loss < 300) return 'mistake';
+  return 'blunder';
+}
+
+// Plain words for an evaluation seen from `me`'s side.
+export function evalWords(e) {
+  if (e >= 500) return 'winning';
+  if (e >= 150) return 'clearly better';
+  if (e >= 50) return 'slightly better';
+  if (e > -50) return 'about equal';
+  if (e > -150) return 'slightly worse';
+  if (e > -500) return 'clearly worse';
+  return 'losing';
+}
+export const pawnsText = (e) => (e >= 0 ? '+' : '−') + (Math.abs(e) / 100).toFixed(1);
+
+// Rebuild the full move list (including the opponent's moves) and an evaluation for every position,
+// from the per-move records saved for the user's own moves.
+export function reconstructGame(g0) {
+  const g = prepare([g0])[0];
+  const me = g.color === 'white' ? 'w' : 'b', sign = me === 'w' ? 1 : -1;
+  const byPly = new Map(g.moves.map((m) => [m.ply, m]));
+  if (!g.moves.length) return { steps: [], me, g };
+  const last = Math.max(...g.moves.map((m) => m.ply));
+  const c = new Chess();
+  const first = byPly.get(1);
+  const steps = [{ ply: 0, san: null, fen: c.fen(), evalW: first ? sign * first.eval_before : 0 }];
+  const key = (fen) => fen.split(' ').slice(0, 2).join(' ');
+  for (let ply = 1; ply <= last; ply++) {
+    const mine = (ply % 2 === 1) === (me === 'w');
+    const fenBefore = c.fen();
+    let mv, rec;
+    if (mine) { rec = byPly.get(ply); if (!rec) break; mv = c.move(rec.san); }
+    else {
+      const next = byPly.get(ply + 1); if (!next) break;
+      const target = key(next.fen);
+      mv = null;
+      for (const cand of c.moves({ verbose: true })) {
+        c.move(cand.san);
+        if (key(c.fen()) === target) { mv = cand; break; }
+        c.undo();
+      }
+      if (!mv) break;
+    }
+    const st = { ply, san: mv.san, from: mv.from, to: mv.to, mine, color: mv.color, fenBefore, fen: c.fen(),
+                 piece: NAME[mv.piece], captured: mv.captured ? NAME[mv.captured] : null };
+    if (mine) {
+      Object.assign(st, { meBefore: rec.eval_before, meAfter: rec.eval_after, loss: rec.cp_loss, best: rec.best,
+                          isBest: rec.best === rec.san, matGain: rec.mat_change_1ply });
+      st.cls = classifyMove(rec.eval_before, rec.eval_after, st.isBest);
+    } else {
+      const prev = byPly.get(ply - 1), next = byPly.get(ply + 1);
+      st.meBefore = prev ? prev.eval_after : 0; st.meAfter = next.eval_before;
+      st.loss = Math.max(0, st.meAfter - st.meBefore);            // what the opponent gave away
+      st.cls = classifyMove(-st.meBefore, -st.meAfter, false);
+    }
+    st.evalW = sign * st.meAfter;
+    steps.push(st);
+  }
+  return { steps, me, g };
+}
+
+export function summarizeGame(rg) {
+  const mine = rg.steps.filter((s) => s.mine), theirs = rg.steps.filter((s) => s.ply && !s.mine);
+  const count = (arr, k) => arr.filter((s) => s.cls === k).length;
+  const worst = mine.reduce((a, s) => (!a || s.loss > a.loss ? s : a), null);
+  const oppErrors = theirs.filter((s) => s.cls === 'mistake' || s.cls === 'blunder');
+  // chances: opponent slipped, and your very next move did not take advantage
+  const missed = oppErrors.filter((s) => { const nx = rg.steps[s.ply + 1]; return nx && nx.mine && (nx.cls === 'inaccuracy' || nx.cls === 'mistake' || nx.cls === 'blunder'); });
+  return {
+    blunders: count(mine, 'blunder'), mistakes: count(mine, 'mistake'), inaccuracies: count(mine, 'inaccuracy'),
+    best: count(mine, 'best'), good: count(mine, 'good'), moves: mine.length,
+    oppMistakes: oppErrors.length, missed: missed.length, worst: worst && worst.loss >= 60 ? worst : null,
+    flagged: mine.filter((s) => ['inaccuracy', 'mistake', 'blunder'].includes(s.cls)).map((s) => s.ply),
+  };
+}

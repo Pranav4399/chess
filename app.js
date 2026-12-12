@@ -1,4 +1,4 @@
-import { Engine, toGame, gamesFromPgnText, analyzeGame, computeFindings, drillsFrom, playLine, quietEnd, describeLine, hangingNote } from './core.js?v=4';
+import { Engine, toGame, gamesFromPgnText, analyzeGame, computeFindings, drillsFrom, playLine, quietEnd, describeLine, hangingNote, reconstructGame, summarizeGame, evalWords, CLS_LABEL, openingName } from './core.js?v=5';
 import { Chess } from './vendor/chess.js';
 
 const $ = (id) => document.getElementById(id);
@@ -270,6 +270,158 @@ function renderDrills() {
   on('shuf', () => { shuffled = !shuffled; drills = drillsFrom(games).slice(0, 400); if (shuffled) drills.sort(() => Math.random() - 0.5); di = 0; view = null; renderDrills(); });
 }
 
+/* ---------- Review (whole game, move by move) ---------- */
+const CLS_COL = { best: '#2f9e5f', good: '#7bb58f', inaccuracy: '#e0a800', mistake: '#e07a1f', blunder: '#d9472b' };
+const CLS_ICON = { best: '★', good: '✓', inaccuracy: '?!', mistake: '?', blunder: '??' };
+const FLAG = ['inaccuracy', 'mistake', 'blunder'];
+const outcome = (g) => (g.result === '1/2-1/2' ? 'Draw' : (g.result === '1-0') === (g.color === 'white') ? 'Won' : 'Lost');
+const pt = (e) => (Math.abs(e) >= 1000 ? (e > 0 ? '+10 or more' : '−10 or more') : (e >= 0 ? '+' : '−') + (Math.abs(e) / 100).toFixed(1));
+const rvCache = new Map();
+let rv = { url: null, i: 0, variation: null, onlyLost: false };
+
+function rvGame() {
+  const list = [...games].sort((a, b) => (b.date || '').localeCompare(a.date || '')).filter((g) => !rv.onlyLost || outcome(g) === 'Lost');
+  let g = list.find((x) => x.url === rv.url);
+  if (!g) { g = list[0]; if (g) { rv.url = g.url; rv.i = 0; rv.variation = null; } }
+  return { g, list };
+}
+function ebarHTML(evalW, flip) {
+  const pct = 50 + (Math.max(-800, Math.min(800, evalW)) / 800) * 50;
+  const lab = Math.abs(evalW) >= 1000 ? (evalW > 0 ? '+10' : '−10') : (evalW >= 0 ? '+' : '−') + (Math.abs(evalW) / 100).toFixed(1);
+  return `<div class="ebarcol"><div class="ebar${flip ? ' rev' : ''}"><div class="w" style="height:${pct}%"></div></div><div class="elab">${lab}</div></div>`;
+}
+function graphHTML(steps, i) {
+  const W = 320, H = 80, n = steps.length, x = (k) => (k / Math.max(1, n - 1)) * W;
+  const y = (e) => H / 2 - (Math.max(-600, Math.min(600, e)) / 600) * (H / 2 - 3);
+  const pts = steps.map((s, k) => `${x(k).toFixed(1)},${y(s.evalW).toFixed(1)}`);
+  const dots = steps.map((s, k) => (s.mine && FLAG.includes(s.cls) ? `<circle cx="${x(k).toFixed(1)}" cy="${y(s.evalW).toFixed(1)}" r="3.5" fill="${CLS_COL[s.cls]}" stroke="#000" stroke-width=".6"/>` : '')).join('');
+  return `<svg id="rvgraph" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:90px;cursor:pointer;border-radius:8px;display:block">
+    <rect width="${W}" height="${H}" fill="#3a3a36"/><path d="M0,${H} L${pts.join(' L')} L${W},${H} Z" fill="#f4f1e6"/>
+    <line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}" stroke="#888" stroke-width=".5" stroke-dasharray="3 3"/>${dots}
+    <line x1="${x(i).toFixed(1)}" y1="0" x2="${x(i).toFixed(1)}" y2="${H}" stroke="#4a90e2" stroke-width="1.5"/></svg>`;
+}
+function bestArrow(st) {
+  try { const m = new Chess(st.fenBefore).move(st.best); return { from: m.from, to: m.to, color: '#2f9e5f' }; } catch { return null; }
+}
+function commentaryHTML(st, rg) {
+  if (!st.ply) return `<p>This is the start of the game. Press <b>▶ Next move</b> to step through it, or <b>Next mistake</b> to jump straight to where you went wrong.</p>`;
+  const no = Math.ceil(st.ply / 2), dots = st.color === 'w' ? `${no}.` : `${no}…`;
+  const badge = `<span class="badge" style="background:${CLS_COL[st.cls]}">${CLS_ICON[st.cls]}</span>`;
+  const after = `${evalWords(st.meAfter)} (${pt(st.meAfter)})`;
+  if (st.mine) {
+    if (!FLAG.includes(st.cls)) {
+      return `<p>${badge} <b>${dots} ${st.san}</b> – ${st.cls === 'best' ? 'the best move' : 'a good move'}. You are ${after}.</p>` +
+        (st.matGain > 0 ? `<p class="good">You won ${st.matGain} point${st.matGain > 1 ? 's' : ''} of material with this move.</p>` : '');
+    }
+    return `<p>${badge} <b>${dots} ${st.san}</b> is ${st.cls === 'inaccuracy' ? 'an' : 'a'} <b>${CLS_LABEL[st.cls].toLowerCase()}</b>.</p>
+      <p>Before it you were ${evalWords(st.meBefore)} (${pt(st.meBefore)}). After it you are ${after}. It cost you about ${(Math.min(st.loss, 1500) / 100).toFixed(1)} pawns of advantage.</p>
+      <p>A better move was <b class="good">${st.best || '–'}</b> <span class="mute">(green arrow)</span>.</p>
+      <div id="why" class="why mute">Working out why…</div>`;
+  }
+  const nx = rg.steps[st.ply + 1];
+  if (st.cls === 'mistake' || st.cls === 'blunder') {
+    const took = nx && nx.mine && !FLAG.includes(nx.cls);
+    return `<p>${badge} Opponent played <b>${dots} ${st.san}</b> – a <b>${CLS_LABEL[st.cls].toLowerCase()}</b>. It gave away about ${(Math.min(st.loss, 1500) / 100).toFixed(1)} pawns, so you got a chance.</p>` +
+      (nx && nx.mine ? `<p class="${took ? 'good' : 'bad'}">${took ? 'You made the most of it with your next move.' : 'Your next move did not make the most of it – step forward to see.'}</p>` : '');
+  }
+  return `<p>Opponent played <b>${dots} ${st.san}</b>. You are ${after}.</p>`;
+}
+function summaryHTML(rg, S, g) {
+  const pill = (k, n, label) => `<span class="pill" style="background:${CLS_COL[k]};color:#fff">${CLS_ICON[k]} ${n} ${label}</span>`;
+  const w = S.worst;
+  const turning = w ? `<p>Biggest turning point: <b>move ${Math.ceil(w.ply / 2)}</b>, where you played <b>${w.san}</b> and went from <b>${evalWords(w.meBefore)}</b> to <b>${evalWords(w.meAfter)}</b>. <a href="#" id="rvturn">Go there</a></p>` : '<p>No big turning point – a clean game.</p>';
+  const opp = S.oppMistakes ? `<p>Your opponent slipped ${S.oppMistakes} time${S.oppMistakes > 1 ? 's' : ''}${S.missed ? `, and you missed ${S.missed} of those chances` : ''}.</p>` : '';
+  return `<div class="card"><h2>${outcome(g)} as ${g.color === 'white' ? 'White' : 'Black'} · ${g.date}</h2>
+    <div class="row" style="gap:6px">${pill('best', S.best, 'best')}${pill('good', S.good, 'good')}${pill('inaccuracy', S.inaccuracies, 'inaccuracies')}${pill('mistake', S.mistakes, 'mistakes')}${pill('blunder', S.blunders, 'blunders')}</div>
+    ${turning}${opp}</div>`;
+}
+
+function renderReview() {
+  const { g, list } = rvGame();
+  if (!g) { $('review').innerHTML = '<div class="card">No games to review yet. Press <b>Sync new games</b>, then <b>Analyse</b>.</div>'; return; }
+  let rg = rvCache.get(g.url); if (!rg) { rg = reconstructGame(g); rg.S = summarizeGame(rg); rvCache.set(g.url, rg); }
+  const steps = rg.steps, S = rg.S, flip = g.color === 'black';
+  rv.i = Math.max(0, Math.min(rv.i, steps.length - 1));
+  const options = list.slice(0, 200).map((x) => `<option value="${x.url}" ${x.url === g.url ? 'selected' : ''}>${x.date} · ${x.color === 'white' ? '○' : '●'} ${outcome(x)} · ${openingName(x)}</option>`).join('');
+
+  let boardPart, textPart;
+  if (rv.variation) {
+    const V = rv.variation, f = V.frames[V.k], end = V.k === V.frames.length - 1;
+    const opts = f.from ? { hl: [f.from, f.to], arrows: [{ from: f.from, to: f.to, color: V.which === 'best' ? '#2f9e5f' : '#d9472b' }] } : {};
+    boardPart = `<div class="rvboard">${ebarHTML(steps[rv.i].evalW, flip)}${boardHTML(f.fen, flip, opts)}</div>
+      <div class="row" style="justify-content:center"><button id="vprev">◀</button><span class="mute">${V.k} / ${V.frames.length - 1}</span><button id="vnext" class="primary">▶ Next</button></div>
+      <div class="line">${V.frames.slice(1).map((x, k) => `<span class="${k + 1 === V.k ? 'cur' : ''}">${x.san}</span>`).join(' ')}</div>`;
+    textPart = `<div class="card"><p><b class="${V.which === 'best' ? 'good' : 'bad'}">${V.which === 'best' ? 'If you had played the better move' : 'What really happened'}</b></p>
+      ${end ? `<ul class="notes">${V.notes.map((n) => `<li>${n}</li>`).join('')}</ul><p class="mute">Points: pawn 1 · knight 3 · bishop 3 · rook 5 · queen 9</p>` : '<p class="mute">Keep pressing ▶ to see how it plays out.</p>'}
+      <button id="vexit">Back to the game</button></div>`;
+  } else {
+    const st = steps[rv.i];
+    const opts = {};
+    if (st.from) {
+      opts.hl = [st.from, st.to];
+      opts.arrows = [{ from: st.from, to: st.to, color: st.mine && FLAG.includes(st.cls) ? '#d9472b' : '#e0a800' }];
+      if (st.mine && FLAG.includes(st.cls) && st.best) { const a = bestArrow(st); if (a) opts.arrows.push(a); }
+    }
+    const moves = steps.slice(1).map((s) => {
+      const mark = FLAG.includes(s.cls) && (s.mine || s.cls !== 'inaccuracy') ? `<i style="color:${CLS_COL[s.cls]}">${CLS_ICON[s.cls]}</i>` : '';
+      const num = s.color === 'w' ? `<span class="mn">${Math.ceil(s.ply / 2)}.</span>` : '';
+      return `${num}<span class="mv${s.ply === rv.i ? ' cur' : ''}${s.mine ? ' mine' : ''}" data-ply="${s.ply}">${s.san}${mark}</span>`;
+    }).join(' ');
+    boardPart = `<div class="rvboard">${ebarHTML(st.evalW, flip)}${boardHTML(st.fen, flip, opts)}</div>
+      <div class="row" style="justify-content:center"><button id="rstart">⏮</button><button id="rprev">◀</button><button id="rnext" class="primary">▶ Next move</button><button id="rend">⏭</button></div>
+      <div class="row" style="justify-content:center;margin-top:6px"><button id="rprevflag">◀ Previous mistake</button><button id="rnextflag">Next mistake ▶</button></div>`;
+    textPart = `<div class="card">${commentaryHTML(st, rg)}</div>
+      <div class="card"><h2>Who was winning?</h2>${graphHTML(steps, rv.i)}<p class="mute">Light = White ahead, dark = Black ahead. Dots are your errors. Tap the graph to jump.</p></div>
+      <div class="card"><h2>All moves</h2><div class="movelist">${moves}</div></div>`;
+  }
+  $('review').innerHTML = `<div class="card"><div class="row"><select id="rvgame" style="flex:1;min-width:0">${options}</select>
+      <label class="mute"><input type="checkbox" id="rvlost" ${rv.onlyLost ? 'checked' : ''}> only lost games</label></div></div>
+    ${rv.variation || rv.i ? '' : summaryHTML(rg, S, g)}${boardPart}${textPart}`;
+
+  const on = (id, fn) => { const el = $(id); if (el) el.onclick = (e) => { e.preventDefault(); fn(); }; };
+  const go = (i) => { rv.i = Math.max(0, Math.min(steps.length - 1, i)); rv.variation = null; renderReview(); };
+  $('rvgame').onchange = (e) => { rv.url = e.target.value; rv.i = 0; rv.variation = null; renderReview(); };
+  $('rvlost').onchange = (e) => { rv.onlyLost = e.target.checked; rv.url = null; renderReview(); };
+  if (rv.variation) {
+    const V = rv.variation;
+    on('vnext', () => { if (V.k < V.frames.length - 1) { V.k++; renderReview(); } });
+    on('vprev', () => { if (V.k > 0) { V.k--; renderReview(); } });
+    on('vexit', () => { rv.variation = null; renderReview(); });
+    return;
+  }
+  on('rstart', () => go(0)); on('rprev', () => go(rv.i - 1)); on('rnext', () => go(rv.i + 1)); on('rend', () => go(steps.length - 1));
+  on('rnextflag', () => { const n = S.flagged.find((p) => p > rv.i); if (n) go(n); else status('No more mistakes after this point.'); });
+  on('rprevflag', () => { const p = [...S.flagged].reverse().find((q) => q < rv.i); if (p) go(p); else status('No earlier mistakes.'); });
+  on('rvturn', () => go(S.worst.ply));
+  const gr = $('rvgraph');
+  if (gr) gr.onclick = (e) => { const r = gr.getBoundingClientRect(); go(Math.round(((e.clientX - r.left) / r.width) * (steps.length - 1))); };
+  document.querySelectorAll('#review .mv').forEach((el) => el.onclick = () => go(+el.dataset.ply));
+
+  const st = steps[rv.i];
+  if (st.mine && FLAG.includes(st.cls)) explainWhy(st, rg, g);
+}
+
+async function explainWhy(st, rg, g) {
+  const url = g.url, i = rv.i;
+  st.d = st.d || { fen: st.fenBefore, color: g.color, played: st.san };
+  let L;
+  try { L = await buildLines(st.d); } catch (e) { return; }
+  if (rv.url !== url || rv.i !== i || rv.variation) return;
+  const box = $('why'); if (!box) return;
+  const li = (a) => a.map((n) => `<li>${n}</li>`).join('');
+  box.className = 'why';
+  box.innerHTML = `<p><b>Why it was bad</b></p><ul class="notes">${li(L.played.notes)}</ul>
+    <div class="row"><button id="wplayed">▶ Watch what happened</button><button id="wbest" class="primary">▶ Watch the better move</button></div>`;
+  const start = (which) => { rv.variation = { which, frames: L[which].frames, notes: L[which].notes, k: 0 }; renderReview(); };
+  $('wplayed').onclick = () => start('played'); $('wbest').onclick = () => start('best');
+}
+
+document.addEventListener('keydown', (e) => {
+  if ($('review').classList.contains('hide') || /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  const b = e.key === 'ArrowRight' ? $(rv.variation ? 'vnext' : 'rnext') : e.key === 'ArrowLeft' ? $(rv.variation ? 'vprev' : 'rprev') : null;
+  if (b) { e.preventDefault(); b.click(); }
+});
+
 /* ---------- Squares (learn the board) ---------- */
 let sq = { target: null, ok: 0, tries: 0, flip: false, mode: 'name' };
 const EMPTY = '8/8/8/8/8/8/8/8 w - - 0 1';
@@ -305,18 +457,23 @@ function renderPlan() {
   <p class="mute">Practise: ten minutes of <b>Practice</b> a day, a few minutes of <b>Squares</b>. Sync and analyse again every week or two.</p></div>`;
 }
 
+function renderActive() {
+  if (!$('review').classList.contains('hide')) renderReview();
+  if (!$('drills').classList.contains('hide')) renderDrills();
+}
 function render() {
   const dep = pending.length ? ` · ${pending.length} waiting to analyse` : '';
   if (!running) status(`${games.length} games analysed for ${user}${dep}.`);
   $('analyse').disabled = running || !pending.length;
   renderFindings(); renderPlan();
   drills = []; view = null;
-  if (!$('drills').classList.contains('hide')) renderDrills();
+  renderActive();
 }
 
 document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {
   document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
-  ['drills', 'squares', 'findings', 'plan'].forEach((id) => $(id).classList.toggle('hide', id !== b.dataset.tab));
+  ['review', 'drills', 'squares', 'findings', 'plan'].forEach((id) => $(id).classList.toggle('hide', id !== b.dataset.tab));
+  if (b.dataset.tab === 'review') renderReview();
   if (b.dataset.tab === 'drills') renderDrills();
   if (b.dataset.tab === 'squares') renderSquares();
 });

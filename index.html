@@ -23,7 +23,20 @@ button:disabled { opacity:.5; cursor:default; }
 table { width:100%; border-collapse:collapse; font-size:14px; } th,td { text-align:left; padding:5px 4px; border-bottom:1px solid var(--line); } td.n, th.n { text-align:right; }
 .bar { height:8px; background:var(--line); border-radius:4px; overflow:hidden; margin-top:8px; } .bar i { display:block; height:100%; background:var(--accent); width:0; }
 /* board */
-.bwrap { --bw:min(calc(100vw - 90px), 560px); display:flex; justify-content:center; margin:10px auto; }
+.tabs button { padding:8px 2px; font-size:14px; }
+.rvboard { display:flex; justify-content:center; align-items:flex-start; }
+.rvboard .bwrap { margin:10px 0 6px 2px; }
+.ebarcol { margin-top:10px; width:30px; text-align:center; }
+.ebar { width:22px; height:calc(var(--bw) + 4px); background:#3a3a36; border:1px solid #111; display:flex; flex-direction:column-reverse; margin:0 auto; border-radius:3px; overflow:hidden; }
+.ebar.rev { flex-direction:column; } .ebar .w { background:#f4f1e6; }
+.elab { font-size:11px; color:var(--mute); margin-top:2px; }
+.badge { display:inline-block; min-width:26px; text-align:center; color:#fff; font-weight:700; border-radius:6px; padding:1px 5px; margin-right:4px; }
+.movelist { line-height:2; font-size:14px; } .movelist .mn { color:var(--mute); margin:0 2px 0 6px; }
+.movelist .mv { cursor:pointer; padding:2px 4px; border-radius:5px; } .movelist .mv.mine { font-weight:600; } .movelist .mv.cur { background:var(--accent); color:#fff; }
+.movelist .mv i { font-style:normal; font-weight:700; margin-left:1px; } .movelist .mv.cur i { color:#fff !important; }
+.why { margin-top:8px; padding-top:8px; border-top:1px solid var(--line); }
+:root { --bw:min(calc(100vw - 160px), 540px); }
+.bwrap { display:flex; justify-content:center; margin:10px auto; }
 .ranks { display:flex; flex-direction:column; width:24px; height:var(--bw); }
 .ranks b, .files b { flex:1; display:flex; align-items:center; justify-content:center; font-size:15px; font-weight:700; color:var(--ink); }
 .files { display:flex; width:var(--bw); height:24px; }
@@ -70,19 +83,21 @@ a { color:var(--accent); }
   </div>
 
   <div class="tabs">
-    <button data-tab="drills" class="on">Practice</button>
+    <button data-tab="review" class="on">Review</button>
+    <button data-tab="drills">Practice</button>
     <button data-tab="squares">Squares</button>
     <button data-tab="findings">Stats</button>
     <button data-tab="plan">Plan</button>
   </div>
 
-  <section id="drills"></section>
+  <section id="review"></section>
+  <section id="drills" class="hide"></section>
   <section id="squares" class="hide"></section>
   <section id="findings" class="hide"></section>
   <section id="plan" class="hide"></section>
 
   <p class="mute">Your games are analysed in your browser with Stockfish 19 (WebAssembly). Results are saved on this device only, so phone and laptop each keep their own copy.</p>
 </main>
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>
