@@ -1,0 +1,262 @@
+// Pure logic (no DOM): engine wrapper, game analysis, findings. Works in browser and Node.
+import { Chess } from './vendor/chess.js';
+
+const VAL = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+const NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+export const clip = (x) => Math.max(-1000, Math.min(1000, x));
+const moveNo = (ply) => (ply + 1) >> 1;
+const median = (a) => (a.length ? [...a].sort((x, y) => x - y)[a.length >> 1] : null);
+
+/* ---------------- Engine ---------------- */
+
+// Returns {score (white POV, centipawns; mates = +-(10000-n)), move (uci)} or null.
+export function parseInfo(line, turn) {
+  if (/lowerbound|upperbound/.test(line)) return null;
+  const m = / score (cp|mate) (-?\d+)/.exec(line);
+  if (!m) return null;
+  const v = +m[2];
+  let s = m[1] === 'cp' ? v : (v > 0 ? 1 : -1) * (10000 - Math.abs(v));
+  if (turn === 'b') s = -s;
+  const pv = / pv (\S+)/.exec(line);
+  return { score: s, move: pv ? pv[1] : null };
+}
+
+// transport: { postMessage(str), onmessage: (str)=>void }  (a Worker wrapper in the browser, a child process in tests)
+export class Engine {
+  constructor(transport) {
+    this.t = transport;
+    this.listener = null;
+    this.queue = Promise.resolve();
+    transport.onmessage = (line) => this.listener && this.listener(line);
+  }
+  _cmd(cmd, until) {
+    return new Promise((res) => {
+      this.listener = (l) => { if (l.startsWith(until)) { this.listener = null; res(l); } };
+      this.t.postMessage(cmd);
+    });
+  }
+  async init() {
+    await this._cmd('uci', 'uciok');
+    this.t.postMessage('setoption name Hash value 32');
+    await this._cmd('isready', 'readyok');
+  }
+  evaluate(fen, depth) {
+    const turn = fen.split(' ')[1];
+    const run = () => new Promise((res) => {
+      let last = null;
+      this.listener = (l) => {
+        if (l.startsWith('info')) { const p = parseInfo(l, turn); if (p) last = p; }
+        else if (l.startsWith('bestmove')) { this.listener = null; res({ score: last ? last.score : 0, best: l.split(' ')[1] }); }
+      };
+      this.t.postMessage('position fen ' + fen);
+      this.t.postMessage('go depth ' + depth);
+    });
+    this.queue = this.queue.then(run, run);
+    return this.queue;
+  }
+}
+
+/* ---------------- Games ---------------- */
+
+export function materialFromFen(fen, color) { // my material minus theirs
+  let s = 0;
+  for (const ch of fen.split(' ')[0]) {
+    const lo = ch.toLowerCase();
+    if (!(lo in VAL)) continue;
+    s += ((ch !== lo) === (color === 'w') ? 1 : -1) * VAL[lo];
+  }
+  return s;
+}
+
+function sansFromPgn(pgn) {
+  const ch = new Chess();
+  ch.loadPgn(pgn);
+  return ch.history();
+}
+
+// chess.com JSON game -> compact game (no analysis yet). Returns null if unusable.
+export function toGame(raw, user) {
+  try {
+    if (raw.rules && raw.rules !== 'chess') return null;
+    const u = user.toLowerCase();
+    const white = raw.white.username.toLowerCase() === u;
+    if (!white && raw.black.username.toLowerCase() !== u) return null;
+    const pgn = raw.pgn || '';
+    const sans = sansFromPgn(pgn);
+    const date = (/\[Date "([^"]+)"\]/.exec(pgn) || [])[1] || '';
+    const eco = (/\[ECOUrl "([^"]+)"\]/.exec(pgn) || [])[1] || '';
+    const result = raw.white.result === 'win' ? '1-0' : raw.black.result === 'win' ? '0-1' : '1/2-1/2';
+    const loser = result === '0-1' ? raw.white.result : raw.black.result;
+    return { url: raw.url, user: u, date, color: white ? 'white' : 'black', result,
+             termination: result === '1/2-1/2' ? raw.white.result : loser, eco, sans };
+  } catch { return null; }
+}
+
+// Split pasted PGN text into games for `user` (matched against White/Black headers).
+export function gamesFromPgnText(text, user) {
+  const u = user.toLowerCase();
+  const chunks = text.replace(/\r/g, '').split(/\n\s*\n(?=\[Event )/).filter((c) => c.includes('[Event'));
+  const out = [];
+  for (const c of chunks) {
+    try {
+      const h = (k) => (new RegExp('\\[' + k + ' "([^"]*)"\\]').exec(c) || [])[1] || '';
+      const white = h('White').toLowerCase() === u;
+      if (!white && h('Black').toLowerCase() !== u) continue;
+      const sans = sansFromPgn(c);
+      const result = h('Result');
+      out.push({ url: h('Link') || 'pgn:' + h('Date') + h('White') + h('Black') + h('UTCTime') + sans.length,
+                 user: u, date: h('Date'), color: white ? 'white' : 'black', result,
+                 termination: h('Termination'), eco: h('ECOUrl'), sans });
+    } catch { /* skip bad game */ }
+  }
+  return out;
+}
+
+function uciToSan(fen, uci) {
+  try {
+    const c = new Chess(fen);
+    return c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san;
+  } catch { return null; }
+}
+
+// Evaluate every position of the game and log each of the user's moves (same schema as analyze.py).
+export async function analyzeGame(g, engine, depth, onProgress) {
+  const me = g.color === 'white' ? 'w' : 'b';
+  const c = new Chess();
+  const fens = [c.fen()], over = [false], mated = [false], turn = ['w'];
+  const moves = [];
+  for (const san of g.sans) {
+    moves.push(c.move(san));
+    fens.push(c.fen()); over.push(c.isGameOver()); mated.push(c.isCheckmate()); turn.push(c.turn());
+  }
+  const evals = [], bests = [];
+  for (let i = 0; i < fens.length; i++) {
+    if (over[i]) { evals.push(mated[i] ? (turn[i] === 'b' ? 10000 : -10000) : 0); bests.push(null); }
+    else { const r = await engine.evaluate(fens[i], depth); evals.push(r.score); bests.push(r.best); }
+    if (onProgress) onProgress(i + 1, fens.length);
+  }
+  const sign = me === 'w' ? 1 : -1;
+  const rec = [];
+  moves.forEach((m, k) => {
+    if (turn[k] !== me) return;
+    const before = sign * evals[k], after = sign * evals[k + 1];
+    const mat0 = materialFromFen(fens[k], me);
+    rec.push({
+      ply: k + 1, san: m.san, fen: fens[k], piece: NAME[m.piece], capture: !!m.captured,
+      eval_before: before, eval_after: after, cp_loss: Math.max(0, before - after),
+      best: bests[k] ? uciToSan(fens[k], bests[k]) : null,
+      mat_change_2ply: materialFromFen(fens[Math.min(k + 2, moves.length)], me) - mat0,
+      mat_change_1ply: materialFromFen(fens[k + 1], me) - mat0,
+    });
+  });
+  const { sans, ...rest } = g;
+  return { ...rest, moves: rec };
+}
+
+/* ---------------- Findings ---------------- */
+
+const won = (g) => (g.result === '1/2-1/2' ? null : (g.result === '1-0') === (g.color === 'white'));
+const month = (g) => (g.date || '').replace(/\./g, '-').slice(0, 7);
+export function openingName(g) {
+  const n = (g.eco || '').split('/').pop().replace(/-/g, ' ');
+  return n.replace(/\s*\d+\..*$/, '').split(/\s+/).filter(Boolean).slice(0, 4).join(' ') || '?';
+}
+const phase = (mv) => (mv <= 10 ? 'opening' : mv <= 25 ? 'middlegame' : 'endgame');
+
+export function prepare(games) {
+  return games.map((g) => ({ ...g, moves: g.moves.map((m) => {
+    const b = clip(m.eval_before), a = clip(m.eval_after);
+    return { ...m, mate_after: m.eval_after <= -9000, eval_before: b, eval_after: a, cp_loss: Math.max(0, b - a) };
+  }) }));
+}
+
+export function computeFindings(raw) {
+  const games = prepare(raw);
+  const F = { n: games.length };
+  const decided = games.filter((g) => won(g) !== null);
+  F.winRate = decided.length ? decided.filter(won).length / decided.length : null;
+
+  // 1. first serious error in lost games
+  const lost = games.filter((g) => won(g) === false);
+  const first = [];
+  for (const g of lost) {
+    const m = g.moves.find((x) => x.cp_loss >= 150);
+    if (m) first.push({ g, m, mv: moveNo(m.ply) });
+  }
+  F.lost = lost.length;
+  F.firstError = {
+    count: first.length,
+    byPhase: { opening: 0, middlegame: 0, endgame: 0, ...Object.fromEntries(['opening', 'middlegame', 'endgame'].map((p) => [p, first.filter((f) => phase(f.mv) === p).length])) },
+    byMove6: first.filter((f) => f.mv <= 6).length,
+    medianMove: median(first.map((f) => f.mv)),
+  };
+  const tally = {};
+  first.forEach((f) => { tally[f.m.san] = (tally[f.m.san] || 0) + 1; });
+  F.firstError.topMoves = Object.entries(tally).sort((a, b) => b[1] - a[1]).slice(0, 8);
+
+  // 2. blunder rate by phase
+  const tot = { opening: 0, middlegame: 0, endgame: 0 }, bl = { opening: 0, middlegame: 0, endgame: 0 };
+  for (const g of games) for (const m of g.moves) { const p = phase(moveNo(m.ply)); tot[p]++; if (m.cp_loss >= 300) bl[p]++; }
+  F.blunderRate = Object.fromEntries(Object.keys(tot).map((p) => [p, tot[p] ? bl[p] / tot[p] : 0]));
+
+  // 3. early queen moves
+  let qn = 0, qe = 0, on = 0, oe = 0;
+  for (const g of games) for (const m of g.moves) {
+    if (moveNo(m.ply) > 6) continue;
+    const err = m.cp_loss >= 150;
+    if (m.piece === 'queen') { qn++; qe += err; } else { on++; oe += err; }
+  }
+  F.earlyQueen = { n: qn, rate: qn ? qe / qn : 0, otherRate: on ? oe / on : 0 };
+
+  // 4. material-losing moves ("sacrifices")
+  const s = [];
+  for (const g of games) for (const m of g.moves) if (m.mat_change_2ply <= -3 && m.eval_before > -300) s.push({ g, m });
+  const isOk = ({ m }) => m.eval_after >= m.eval_before - 50;
+  const ok = s.filter(isOk), bad = s.filter((x) => !isOk(x));
+  F.sacs = {
+    total: s.length, ok: ok.length, bad: bad.length,
+    perGame: games.length ? s.length / games.length : 0,
+    gamesWith: new Set(s.map((x) => x.g.url)).size,
+    badWinRate: bad.length ? bad.filter((x) => won(x.g)).length / bad.length : null,
+    medBefore: median(bad.map((x) => x.m.eval_before)), medAfter: median(bad.map((x) => x.m.eval_after)),
+    byPhase: { opening: 0, middlegame: 0, endgame: 0, ...bad.reduce((o, x) => { const p = phase(moveNo(x.m.ply)); o[p] = (o[p] || 0) + 1; return o; }, {}) },
+    byPiece: Object.entries(bad.reduce((o, x) => { o[x.m.piece] = (o[x.m.piece] || 0) + 1; return o; }, {})).sort((a, b) => b[1] - a[1]),
+  };
+
+  // 5. openings
+  const by = {};
+  for (const g of games) { const k = g.color + '|' + openingName(g); (by[k] = by[k] || []).push(g); }
+  F.openings = Object.entries(by).map(([k, gs]) => {
+    const [color, name] = k.split('|');
+    const dec = gs.filter((g) => won(g) !== null);
+    return { color, name, n: gs.length, win: gs.filter((g) => won(g) === true).length / gs.length, loss: gs.filter((g) => won(g) === false).length / gs.length };
+  }).sort((a, b) => b.n - a.n);
+
+  // 6. by month
+  const months = {};
+  for (const g of games) {
+    const k = month(g); if (!k) continue;
+    const o = months[k] = months[k] || { games: 0, blunders: 0, abandoned: 0, wins: 0, decided: 0 };
+    o.games++;
+    o.blunders += g.moves.filter((m) => m.cp_loss >= 300 && Math.abs(m.eval_before) <= 800).length;
+    if (won(g) === false && /abandon/i.test(g.termination)) o.abandoned++;
+    if (won(g) !== null) { o.decided++; if (won(g)) o.wins++; }
+  }
+  F.months = Object.entries(months).sort().map(([k, o]) => ({ month: k, ...o, blundersPerGame: o.blunders / o.games, winRate: o.decided ? o.wins / o.decided : null }));
+  return F;
+}
+
+// Positions where you went wrong, for the drill trainer (newest first).
+export function drillsFrom(raw) {
+  const games = prepare(raw);
+  const seen = new Set(), out = [];
+  for (const g of games) for (const m of g.moves) {
+    const sac = m.mat_change_2ply <= -3 && m.eval_before > -300 && m.eval_after < m.eval_before - 50;
+    const blunder = m.cp_loss >= 300 && Math.abs(m.eval_before) <= 800;
+    if (!(sac || blunder) || !m.best || m.best === m.san || seen.has(m.fen)) continue;
+    seen.add(m.fen);
+    out.push({ fen: m.fen, color: g.color, played: m.san, best: m.best, before: m.eval_before, after: m.eval_after,
+               mv: moveNo(m.ply), url: g.url, date: g.date, opening: openingName(g) });
+  }
+  return out.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+}

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess Coach</title>
+<style>
+:root { --bg:#fafaf8; --card:#fff; --ink:#1c1c1a; --mute:#6b6b66; --line:#e4e4de; --accent:#2f6f4f; --bad:#b3402f; --good:#2f6f4f; --sq1:#eeeed2; --sq2:#769656; }
+@media (prefers-color-scheme: dark) { :root { --bg:#161614; --card:#1f1f1c; --ink:#eeeeea; --mute:#9a9a92; --line:#33332f; --accent:#6fbf92; --bad:#e8806e; --good:#6fbf92; } }
+* { box-sizing:border-box; }
+body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--ink); }
+main { max-width:760px; margin:0 auto; padding:16px; }
+h1 { font-size:20px; margin:4px 0 12px; } h2 { font-size:16px; margin:0 0 8px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+input, select, textarea, button { font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+input[type=text] { flex:1; min-width:140px; } textarea { width:100%; min-height:90px; font:12px monospace; }
+button { cursor:pointer; } button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+button:disabled { opacity:.5; cursor:default; }
+.tabs { display:flex; gap:4px; margin:12px 0; } .tabs button { flex:1; } .tabs button.on { background:var(--ink); color:var(--bg); }
+.mute { color:var(--mute); font-size:13px; } .bad { color:var(--bad); } .good { color:var(--good); }
+.stat { display:flex; justify-content:space-between; gap:12px; padding:5px 0; border-bottom:1px solid var(--line); } .stat:last-child { border:0; }
+table { width:100%; border-collapse:collapse; font-size:14px; } th,td { text-align:left; padding:5px 4px; border-bottom:1px solid var(--line); } td.n, th.n { text-align:right; }
+.bar { height:8px; background:var(--line); border-radius:4px; overflow:hidden; margin-top:8px; } .bar i { display:block; height:100%; background:var(--accent); width:0; }
+.board { display:grid; grid-template-columns:repeat(8,1fr); width:min(100%,380px); margin:8px auto; border:2px solid var(--ink); aspect-ratio:1; }
+.sq { display:flex; align-items:center; justify-content:center; font-size:min(8vw,34px); line-height:1; user-select:none; }
+.sq.l { background:var(--sq1); } .sq.d { background:var(--sq2); } .sq span.w { color:#fff; text-shadow:0 0 2px #000,0 0 2px #000,0 0 1px #000; } .sq span.k { color:#111; }
+.pill { display:inline-block; padding:1px 8px; border-radius:99px; background:var(--line); font-size:12px; }
+a { color:var(--accent); }
+.hide { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Chess Coach</h1>
+
+  <div class="card">
+    <div class="row">
+      <input id="user" type="text" placeholder="chess.com username" autocapitalize="off" autocomplete="off">
+      <button id="sync" class="primary">Sync new games</button>
+    </div>
+    <div id="status" class="mute" style="margin-top:8px">Loading…</div>
+    <div class="row" style="margin-top:8px">
+      <label class="mute">Analyse
+        <select id="limit"><option value="10">10</option><option value="25" selected>25</option><option value="50">50</option><option value="100">100</option><option value="100000">all</option></select> games
+      </label>
+      <label class="mute">depth
+        <select id="depth"><option>8</option><option selected>10</option><option>12</option><option>14</option></select>
+      </label>
+      <button id="analyse" disabled>Analyse</button>
+      <button id="stop" class="hide">Stop</button>
+    </div>
+    <div class="bar hide" id="barwrap"><i id="bar"></i></div>
+    <details style="margin-top:10px"><summary class="mute">Or paste PGN text</summary>
+      <textarea id="pgn" placeholder="Paste one or many games in PGN format…"></textarea>
+      <button id="pgnbtn">Queue pasted games</button>
+    </details>
+  </div>
+
+  <div class="tabs">
+    <button data-tab="findings" class="on">Findings</button>
+    <button data-tab="drills">Drills</button>
+    <button data-tab="plan">Plan</button>
+  </div>
+
+  <section id="findings"></section>
+  <section id="drills" class="hide"></section>
+  <section id="plan" class="hide"></section>
+
+  <p class="mute">Your games are analysed in your browser with Stockfish 19 (WebAssembly). Results are saved on this device only, so phone and laptop each keep their own copy.</p>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
