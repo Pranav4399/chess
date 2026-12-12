@@ -1,4 +1,4 @@
-import { Engine, toGame, gamesFromPgnText, analyzeGame, computeFindings, drillsFrom, playLine, quietEnd, describeLine, hangingNote } from './core.js';
+import { Engine, toGame, gamesFromPgnText, analyzeGame, computeFindings, drillsFrom, playLine, quietEnd, describeLine, hangingNote } from './core.js?v=4';
 import { Chess } from './vendor/chess.js';
 
 const $ = (id) => document.getElementById(id);
@@ -173,19 +173,19 @@ function boardHTML(fen, flip, opts = {}) {
   for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) cells.push({ r, f, p: rows[r][f], sq: FILES[f] + (8 - r) });
   if (flip) cells.reverse();
   const hl = new Set(opts.hl || []);
-  const html = cells.map((c, i) => {
-    const rank = i % 8 === 0 ? `<i class="co r">${c.sq[1]}</i>` : '';
-    const file = i >= 56 ? `<i class="co f">${c.sq[0]}</i>` : '';
+  const html = cells.map((c) => {
     const piece = c.p ? `<span class="${c.p === c.p.toUpperCase() ? 'w' : 'k'}">${GLYPH[c.p.toLowerCase()]}</span>` : '';
-    return `<div class="sq ${(c.r + c.f) % 2 ? 'd' : 'l'}${hl.has(c.sq) ? ' hl' : ''}" data-sq="${c.sq}">${rank}${file}${piece}</div>`;
+    return `<div class="sq ${(c.r + c.f) % 2 ? 'd' : 'l'}${hl.has(c.sq) ? ' hl' : ''}" data-sq="${c.sq}">${piece}</div>`;
   }).join('');
+  const rankNums = (flip ? '12345678' : '87654321').split('').map((n) => `<b>${n}</b>`).join('');
+  const fileLets = (flip ? 'hgfedcba' : 'abcdefgh').split('').map((l) => `<b>${l}</b>`).join('');
   const pos = (sq) => { let c = FILES.indexOf(sq[0]), r = 8 - +sq[1]; if (flip) { c = 7 - c; r = 7 - r; } return [c + 0.5, r + 0.5]; };
   const arrows = (opts.arrows || []).map((a) => {
     const [x1, y1] = pos(a.from), [x2, y2] = pos(a.to);
     return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${a.color}" stroke-width=".2" stroke-linecap="round" opacity=".85" marker-end="url(#ah-${a.color.slice(1)})"/>`;
   }).join('');
   const marks = ['#2f9e5f', '#d9472b', '#e0a800'].map((c) => `<marker id="ah-${c.slice(1)}" viewBox="0 0 4 4" refX="2.6" refY="2" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0L4 2L0 4z" fill="${c}"/></marker>`).join('');
-  return `<div class="board">${html}<svg viewBox="0 0 8 8"><defs>${marks}</defs>${arrows}</svg></div>`;
+  return `<div class="bwrap"><div class="ranks">${rankNums}</div><div><div class="board">${html}<svg viewBox="0 0 8 8"><defs>${marks}</defs>${arrows}</svg></div><div class="files">${fileLets}</div></div></div>`;
 }
 
 /* ---------- Practice (your mistakes) ---------- */
