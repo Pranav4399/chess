@@ -1,4 +1,5 @@
-import { Engine, toGame, gamesFromPgnText, analyzeGame, computeFindings, drillsFrom, openingName } from './core.js';
+import { Engine, toGame, gamesFromPgnText, analyzeGame, computeFindings, drillsFrom, playLine, quietEnd, describeLine, hangingNote } from './core.js';
+import { Chess } from './vendor/chess.js';
 
 const $ = (id) => document.getElementById(id);
 const DEFAULT_USER = 'humb1egd';
@@ -161,60 +162,163 @@ function renderFindings() {
     <p class="mute">Blunder = a move losing ≥3 pawns of evaluation from a still-balanced position. This is the number to watch fall.</p></div>`;
 }
 
-const GLYPH = { k:'♚', q:'♛', r:'♜', b:'♝', n:'♞', p:'♟\ufe0e' };
-function boardHTML(fen, flip) {
+
+/* ---------- board drawing ---------- */
+const GLYPH = { k:'♚', q:'♛', r:'♜', b:'♝', n:'♞', p:'♟︎' };
+const FILES = 'abcdefgh';
+// opts: { hl: [squares], arrows: [{from,to,color}] }
+function boardHTML(fen, flip, opts = {}) {
   const rows = fen.split(' ')[0].split('/').map((r) => { const o = []; for (const c of r) { if (/\d/.test(c)) for (let i = 0; i < +c; i++) o.push(''); else o.push(c); } return o; });
-  let cells = [];
-  for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) cells.push({ r, f, p: rows[r][f] });
+  const cells = [];
+  for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) cells.push({ r, f, p: rows[r][f], sq: FILES[f] + (8 - r) });
   if (flip) cells.reverse();
-  return `<div class="board">${cells.map((c) => `<div class="sq ${(c.r + c.f) % 2 ? 'd' : 'l'}">${c.p ? `<span class="${c.p === c.p.toUpperCase() ? 'w' : 'k'}">${GLYPH[c.p.toLowerCase()]}</span>` : ''}</div>`).join('')}</div>`;
+  const hl = new Set(opts.hl || []);
+  const html = cells.map((c, i) => {
+    const rank = i % 8 === 0 ? `<i class="co r">${c.sq[1]}</i>` : '';
+    const file = i >= 56 ? `<i class="co f">${c.sq[0]}</i>` : '';
+    const piece = c.p ? `<span class="${c.p === c.p.toUpperCase() ? 'w' : 'k'}">${GLYPH[c.p.toLowerCase()]}</span>` : '';
+    return `<div class="sq ${(c.r + c.f) % 2 ? 'd' : 'l'}${hl.has(c.sq) ? ' hl' : ''}" data-sq="${c.sq}">${rank}${file}${piece}</div>`;
+  }).join('');
+  const pos = (sq) => { let c = FILES.indexOf(sq[0]), r = 8 - +sq[1]; if (flip) { c = 7 - c; r = 7 - r; } return [c + 0.5, r + 0.5]; };
+  const arrows = (opts.arrows || []).map((a) => {
+    const [x1, y1] = pos(a.from), [x2, y2] = pos(a.to);
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${a.color}" stroke-width=".2" stroke-linecap="round" opacity=".85" marker-end="url(#ah-${a.color.slice(1)})"/>`;
+  }).join('');
+  const marks = ['#2f9e5f', '#d9472b', '#e0a800'].map((c) => `<marker id="ah-${c.slice(1)}" viewBox="0 0 4 4" refX="2.6" refY="2" markerWidth="3" markerHeight="3" orient="auto"><path d="M0 0L4 2L0 4z" fill="${c}"/></marker>`).join('');
+  return `<div class="board">${html}<svg viewBox="0 0 8 8"><defs>${marks}</defs>${arrows}</svg></div>`;
 }
 
-let drills = [], di = 0, shuffled = false;
+/* ---------- Practice (your mistakes) ---------- */
+let drills = [], di = 0, shuffled = false, view = null; // view = {which, frames, i, text}
+
+async function buildLines(d) {
+  if (d.lines) return d.lines;
+  const eng = await getEngine();
+  const me = d.color === 'white' ? 'w' : 'b';
+  const best = await eng.evaluate(d.fen, 12);
+  const bestFrames = quietEnd(playLine(d.fen, best.pv.slice(0, 10)));
+  const c = new Chess(d.fen); const m = c.move(d.played); const after = c.fen();
+  const rep = c.isGameOver() ? { pv: [] } : await eng.evaluate(after, 12);
+  const playedFrames = quietEnd(playLine(d.fen, [d.played, ...rep.pv.slice(0, 9)]));
+  d.lines = {
+    best: { frames: bestFrames, notes: describeLine(bestFrames, me) },
+    played: { frames: playedFrames, notes: [hangingNote(after, m.to), ...describeLine(playedFrames, me)].filter(Boolean) },
+  };
+  return d.lines;
+}
+
+function frameView() {
+  const f = view.frames[view.i];
+  const opts = f.from ? { hl: [f.from, f.to], arrows: [{ from: f.from, to: f.to, color: view.which === 'best' ? '#2f9e5f' : '#d9472b' }] } : {};
+  const total = view.frames.length - 1;
+  const moves = view.frames.slice(1).map((x, k) => `<span class="${k + 1 === view.i ? 'cur' : ''}">${x.san}</span>`).join(' ');
+  return `${boardHTML(f.fen, view.flip, opts)}
+    <div class="row" style="justify-content:center"><button id="vstart">⏮</button><button id="vprev">◀</button>
+      <span class="mute">${view.i} / ${total}</span><button id="vnext" class="primary">▶ Next move</button></div>
+    <div class="line">${moves}</div>`;
+}
+
 function renderDrills() {
-  if (!games.length) { $('drills').innerHTML = '<div class="card">Analyse some games first.</div>'; return; }
-  if (!drills.length) { drills = drillsFrom(games).slice(0, 400); di = 0; }
+  if (!games.length) { $('drills').innerHTML = '<div class="card">Nothing to practise yet. Press <b>Sync new games</b> then <b>Analyse</b>.</div>'; return; }
+  if (!drills.length) { drills = drillsFrom(games).slice(0, 400); di = 0; view = null; }
   const d = drills[di];
-  if (!d) { $('drills').innerHTML = '<div class="card">No mistakes to drill. Nice.</div>'; return; }
-  const turn = d.color === 'white' ? 'White' : 'Black';
+  if (!d) { $('drills').innerHTML = '<div class="card">No mistakes to practise. Nice.</div>'; return; }
+  const flip = d.color === 'black';
+  const side = d.color === 'white' ? 'White' : 'Black';
+  const lichess = 'https://lichess.org/analysis/' + d.fen.replace(/ /g, '_');
+  let body;
+  if (!view) {
+    body = `${boardHTML(d.fen, flip)}
+      <p>You are <b>${side}</b>, and it is your move. In your real game you played <b class="bad">${d.played}</b>.</p>
+      <p class="mute">Look first: which of your pieces could be taken? What is the other side aiming at?</p>
+      <div class="row"><button id="vplayed" class="primary">What happened after my move?</button>
+        <button id="vbest">What was better?</button></div>`;
+  } else {
+    const L = d.lines[view.which];
+    const head = view.which === 'best'
+      ? `<b class="good">Better: ${L.frames[1].san}</b> <span class="mute">(green arrow)</span>`
+      : `<b class="bad">What you played: ${d.played}</b> <span class="mute">(red arrow)</span>`;
+    const atEnd = view.i === L.frames.length - 1;
+    body = `<p>${head}</p>${frameView()}
+      ${atEnd ? `<ul class="notes">${L.notes.map((n) => `<li>${n}</li>`).join('')}</ul>
+        <p class="mute">Points: pawn 1 · knight 3 · bishop 3 · rook 5 · queen 9</p>
+        <div class="row"><button id="vother">${view.which === 'best' ? 'See what I played instead' : 'See the better move'}</button>
+        <button id="vback">Back to the position</button></div>` : ''}`;
+  }
   $('drills').innerHTML = `<div class="card">
-    <div class="row" style="justify-content:space-between"><span class="mute">Position ${di + 1} of ${drills.length} · move ${d.mv} · ${d.opening}</span>
-      <button id="shuf">${shuffled ? 'Newest first' : 'Shuffle'}</button></div>
-    ${boardHTML(d.fen, d.color === 'black')}
-    <p><b>${turn} to move</b> (you). Before you reveal: what is the opponent threatening, and what is hanging?</p>
-    <div class="row"><button id="rev" class="primary">Reveal</button><button id="prev">←</button><button id="next">→</button></div>
-    <div id="ans" class="hide" style="margin-top:10px">
-      <div>You played <b class="bad">${d.played}</b> (eval ${pawns(d.before)} → ${pawns(d.after)})</div>
-      <div>Engine prefers <b class="good">${d.best}</b></div>
-      ${d.url.startsWith('http') ? `<a href="${d.url}" target="_blank" rel="noopener">Open game on chess.com</a>` : ''}
-    </div></div>`;
-  $('rev').onclick = () => $('ans').classList.toggle('hide');
-  $('next').onclick = () => { di = (di + 1) % drills.length; renderDrills(); };
-  $('prev').onclick = () => { di = (di - 1 + drills.length) % drills.length; renderDrills(); };
-  $('shuf').onclick = () => { shuffled = !shuffled; drills = drillsFrom(games).slice(0, 400); if (shuffled) drills.sort(() => Math.random() - 0.5); di = 0; renderDrills(); };
+    <div class="row" style="justify-content:space-between"><span class="mute">Mistake ${di + 1} of ${drills.length} · move ${d.mv}</span>
+      <span><button id="prev">←</button> <button id="next">→</button></span></div>
+    ${body}
+    <div class="row" style="margin-top:8px"><a href="${lichess}" target="_blank" rel="noopener">Explore on Lichess</a>
+      ${d.url.startsWith('http') ? `<a href="${d.url}" target="_blank" rel="noopener">Game on chess.com</a>` : ''}
+      <a href="#" id="shuf">${shuffled ? 'Newest first' : 'Shuffle'}</a></div></div>`;
+
+  const go = async (which) => {
+    $('drills').querySelector('.card').insertAdjacentHTML('beforeend', '<p class="mute">Working it out…</p>');
+    try { await buildLines(d); } catch (e) { status('Could not start Stockfish: ' + e.message); return; }
+    view = { which, frames: d.lines[which].frames, i: 0, flip }; renderDrills();
+  };
+  const on = (id, fn) => { const el = $(id); if (el) el.onclick = (e) => { e.preventDefault(); fn(); }; };
+  on('vplayed', () => go('played')); on('vbest', () => go('best'));
+  on('vnext', () => { if (view.i < view.frames.length - 1) { view.i++; renderDrills(); } });
+  on('vprev', () => { if (view.i > 0) { view.i--; renderDrills(); } });
+  on('vstart', () => { view.i = 0; renderDrills(); });
+  on('vother', () => go(view.which === 'best' ? 'played' : 'best'));
+  on('vback', () => { view = null; renderDrills(); });
+  on('next', () => { di = (di + 1) % drills.length; view = null; renderDrills(); });
+  on('prev', () => { di = (di - 1 + drills.length) % drills.length; view = null; renderDrills(); });
+  on('shuf', () => { shuffled = !shuffled; drills = drillsFrom(games).slice(0, 400); if (shuffled) drills.sort(() => Math.random() - 0.5); di = 0; view = null; renderDrills(); });
+}
+
+/* ---------- Squares (learn the board) ---------- */
+let sq = { target: null, ok: 0, tries: 0, flip: false, mode: 'name' };
+const EMPTY = '8/8/8/8/8/8/8/8 w - - 0 1';
+const randSq = () => FILES[Math.floor(Math.random() * 8)] + (1 + Math.floor(Math.random() * 8));
+function renderSquares(flash) {
+  if (!sq.target) sq.target = randSq();
+  const hl = flash ? [flash.sq] : [];
+  $('squares').innerHTML = `<div class="card"><h2>Learn the board</h2>
+    <p class="mute">Letters run a–h across, numbers 1–8 up. Tap the square asked for. The labels on the board help at first; turn them off when it gets easy.</p>
+    <div class="big">${sq.target}</div>
+    ${boardHTML(EMPTY, sq.flip, { hl })}
+    <div class="row" style="justify-content:space-between"><span>Score: <b>${sq.ok}</b> / ${sq.tries}</span>
+      <span><label><input type="checkbox" id="sqflip" ${sq.flip ? 'checked' : ''}> view as Black</label>
+      <label><input type="checkbox" id="sqhide" ${$('squares').classList.contains('nolabels') ? 'checked' : ''}> hide labels</label></span></div></div>`;
+  $('sqflip').onchange = (e) => { sq.flip = e.target.checked; renderSquares(); };
+  $('sqhide').onchange = (e) => { $('squares').classList.toggle('nolabels', e.target.checked); };
+  $('squares').querySelectorAll('.sq').forEach((el) => el.onclick = () => {
+    sq.tries++;
+    const right = el.dataset.sq === sq.target;
+    if (right) sq.ok++;
+    const was = sq.target; sq.target = randSq();
+    renderSquares({ sq: right ? el.dataset.sq : was });
+  });
 }
 
 function renderPlan() {
-  $('plan').innerHTML = `<div class="card"><h2>Three priorities</h2>
+  $('plan').innerHTML = `<div class="card"><h2>Three simple habits</h2>
   <ol>
-    <li><b>Fix a short opening plan and stop improvising.</b> Develop knights and bishops, castle early, keep the queen home until move 8+. Don't move the same piece twice early. Pick one simple setup against 1.d4 and one against 1.e4 and stick to it for the next 100 games.</li>
-    <li><b>Do a 10-second check before every move.</b> What does their last move attack? Can they take anything for free after my move? Is the piece I'm moving defended?</li>
-    <li><b>When ahead, simplify.</b> Trade pieces, keep your structure. No speculative sacrifices for now. Watch the "Actually bad" count in Findings fall.</li>
+    <li><b>Before every move, ask: "can they take anything for free?"</b> Check the piece you are moving and the squares it leaves behind.</li>
+    <li><b>Early on, develop and castle.</b> Bring out knights and bishops, castle, and keep your queen at home for the first 8 moves.</li>
+    <li><b>When you are ahead, trade pieces.</b> Skip the sacrifices for now; most of them lose material.</li>
   </ol>
-  <p class="mute">Re-sync and analyse every week or two. If priorities 1–3 work, the blunders/game column and the early-queen error rate should drop.</p></div>`;
+  <p class="mute">Practise: ten minutes of <b>Practice</b> a day, a few minutes of <b>Squares</b>. Sync and analyse again every week or two.</p></div>`;
 }
 
 function render() {
   const dep = pending.length ? ` · ${pending.length} waiting to analyse` : '';
   if (!running) status(`${games.length} games analysed for ${user}${dep}.`);
   $('analyse').disabled = running || !pending.length;
-  renderFindings(); drills = []; if (!$('drills').classList.contains('hide')) renderDrills(); renderPlan();
+  renderFindings(); renderPlan();
+  drills = []; view = null;
+  if (!$('drills').classList.contains('hide')) renderDrills();
 }
 
 document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {
   document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
-  ['findings', 'drills', 'plan'].forEach((id) => $(id).classList.toggle('hide', id !== b.dataset.tab));
+  ['drills', 'squares', 'findings', 'plan'].forEach((id) => $(id).classList.toggle('hide', id !== b.dataset.tab));
   if (b.dataset.tab === 'drills') renderDrills();
+  if (b.dataset.tab === 'squares') renderSquares();
 });
 
 load();

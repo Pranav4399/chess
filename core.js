@@ -17,8 +17,9 @@ export function parseInfo(line, turn) {
   const v = +m[2];
   let s = m[1] === 'cp' ? v : (v > 0 ? 1 : -1) * (10000 - Math.abs(v));
   if (turn === 'b') s = -s;
-  const pv = / pv (\S+)/.exec(line);
-  return { score: s, move: pv ? pv[1] : null };
+  const pv = / pv (.+)$/.exec(line);
+  const line_ = pv ? pv[1].trim().split(/\s+/) : [];
+  return { score: s, move: line_[0] || null, pv: line_ };
 }
 
 // transport: { postMessage(str), onmessage: (str)=>void }  (a Worker wrapper in the browser, a child process in tests)
@@ -46,7 +47,7 @@ export class Engine {
       let last = null;
       this.listener = (l) => {
         if (l.startsWith('info')) { const p = parseInfo(l, turn); if (p) last = p; }
-        else if (l.startsWith('bestmove')) { this.listener = null; res({ score: last ? last.score : 0, best: l.split(' ')[1] }); }
+        else if (l.startsWith('bestmove')) { this.listener = null; res({ score: last ? last.score : 0, best: l.split(' ')[1], pv: last ? last.pv : [] }); }
       };
       this.t.postMessage('position fen ' + fen);
       this.t.postMessage('go depth ' + depth);
@@ -259,4 +260,63 @@ export function drillsFrom(raw) {
                mv: moveNo(m.ply), url: g.url, date: g.date, opening: openingName(g) });
   }
   return out.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+}
+
+/* ---------------- Visual "what if" lines ---------------- */
+
+const UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
+
+// Play a list of moves (SAN or UCI) from a FEN. Returns frames: [{fen, san, from, to, color, piece, captured}]
+// frames[0] is the starting position. Stops quietly at the first illegal move.
+export function playLine(fen, items) {
+  const c = new Chess(fen);
+  const frames = [{ fen: c.fen(), san: null, from: null, to: null }];
+  for (const it of items) {
+    let m;
+    try { m = UCI.test(it) ? c.move({ from: it.slice(0, 2), to: it.slice(2, 4), promotion: it[4] }) : c.move(it); }
+    catch { break; }
+    frames.push({ fen: c.fen(), san: m.san, from: m.from, to: m.to, color: m.color, piece: m.piece, captured: m.captured });
+  }
+  return frames;
+}
+
+const pieceWord = (t) => NAME[t];
+const ptsWord = (n) => (n === 1 ? '1 point' : n + ' points');
+
+// Plain-English story of a line, from the point of view of `me` ('w'|'b').
+export function describeLine(frames, me) {
+  const out = [];
+  for (const f of frames.slice(1)) {
+    if (!f.captured) continue;
+    const mine = f.color === me;
+    out.push(mine
+      ? `You take their ${pieceWord(f.captured)} (${f.san}), worth ${ptsWord(VAL[f.captured])}.`
+      : `They take your ${pieceWord(f.captured)} (${f.san}), worth ${ptsWord(VAL[f.captured])}.`);
+  }
+  const diff = materialFromFen(frames[frames.length - 1].fen, me) - materialFromFen(frames[0].fen, me);
+  out.push(diff > 0 ? `Result: you end up ${ptsWord(diff)} ahead in material.`
+         : diff < 0 ? `Result: you end up ${ptsWord(-diff)} behind in material.`
+         : 'Result: material stays even.');
+  return out;
+}
+
+// After your move, which of their pieces can immediately capture the piece you just moved?
+export function hangingNote(fenAfter, square) {
+  try {
+    const c = new Chess(fenAfter);
+    const caps = c.moves({ verbose: true }).filter((m) => m.to === square && m.captured);
+    if (!caps.length) return null;
+    const mine = NAME[caps[0].captured];
+    const by = caps.map((m) => `their ${NAME[m.piece]} on ${m.from}`);
+    return `Your ${mine} on ${square} can be captured by ${by.join(' or ')}.`;
+  } catch { return null; }
+}
+
+// Cut a line at the first quiet move (no capture, no check) once it has run `minPlies` moves,
+// so the story never stops in the middle of an exchange.
+export function quietEnd(frames, minPlies = 4) {
+  for (let i = minPlies; i < frames.length; i++) {
+    if (!frames[i].captured && !/[+#]/.test(frames[i].san)) return frames.slice(0, i + 1);
+  }
+  return frames;
 }
